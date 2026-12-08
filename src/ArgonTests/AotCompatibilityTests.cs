@@ -8,7 +8,7 @@ public class AotCompatibilityTests
         using var directory = new TempDirectory();
         var tempDir = directory.Path;
 
-        var argonProjectPath = Path.Combine(ProjectFiles.SolutionDirectory, "Argon", "Argon.csproj");
+        var argonProjectPath = (ProjectFiles.SolutionDirectory + "Argon/Argon.csproj").FullPath;
 
         var csprojContent = $"""
                              <Project Sdk="Microsoft.NET.Sdk">

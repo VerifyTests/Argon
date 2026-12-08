@@ -5,9 +5,7 @@ public class DocsTests
     [Fact]
     public void Foo()
     {
-        var solutionDirectory = ProjectFiles.SolutionDirectory;
-        var docsDirectory = Path.Combine(solutionDirectory, "../docs");
-        docsDirectory = Path.GetFullPath(docsDirectory);
+        var docsDirectory = (ProjectFiles.SolutionDirectory + "../docs").FullPath;
         var includeFile = Path.Combine(docsDirectory, "index.include.md");
 
         var builder = new StringBuilder();
