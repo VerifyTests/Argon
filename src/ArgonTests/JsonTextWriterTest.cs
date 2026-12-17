@@ -223,6 +223,112 @@ public class JsonTextWriterTest : TestFixtureBase
             stringWriter.ToString());
     }
 
+    static string WriteIndented(Action<JsonTextWriter> write, bool quoteValue = true)
+    {
+        var stringWriter = new StringWriter
+        {
+            NewLine = "\n"
+        };
+        var jsonWriter = new JsonTextWriter(stringWriter)
+        {
+            Formatting = Formatting.Indented,
+            QuoteValue = quoteValue
+        };
+
+        jsonWriter.WriteStartObject();
+        jsonWriter.WritePropertyName("a");
+        write(jsonWriter);
+        jsonWriter.WritePropertyName("b");
+        jsonWriter.WriteValue(1);
+        jsonWriter.WriteEndObject();
+        jsonWriter.Flush();
+        return stringWriter.ToString();
+    }
+
+    // Followed by a delimiter the space is not trailing, so it is kept
+    [Fact]
+    public void IndentedEmptyRawValueKeepsSpaceBeforeDelimiter()
+    {
+        var expected = "{\n  \"a\": ,\n  \"b\": 1\n}";
+        Assert.Equal(expected, WriteIndented(_ => _.WriteRawValue("")));
+        Assert.Equal(expected, WriteIndented(_ => _.WriteRawValue((string) null)));
+        Assert.Equal(expected, WriteIndented(_ => _.WriteRawValue("".AsSpan())));
+        Assert.Equal(expected, WriteIndented(_ => _.WriteRawValue(new StringBuilder())));
+        Assert.Equal(expected, WriteIndented(_ => _.WriteRawValue((char?) null)));
+    }
+
+    [Fact]
+    public void IndentedEmptyUnquotedStringKeepsSpaceBeforeDelimiter()
+    {
+        var expected = "{\n  \"a\": ,\n  \"b\": 1\n}";
+        Assert.Equal(expected, WriteIndented(_ => _.WriteValue(""), quoteValue: false));
+        Assert.Equal(expected, WriteIndented(_ => _.WriteValue("".AsSpan()), quoteValue: false));
+    }
+
+    static string WriteLastIndented(Action<JsonTextWriter> write, bool quoteValue = true)
+    {
+        var stringWriter = new StringWriter
+        {
+            NewLine = "\n"
+        };
+        var jsonWriter = new JsonTextWriter(stringWriter)
+        {
+            Formatting = Formatting.Indented,
+            QuoteValue = quoteValue
+        };
+
+        jsonWriter.WriteStartObject();
+        jsonWriter.WritePropertyName("a");
+        jsonWriter.WriteStartObject();
+        jsonWriter.WritePropertyName("b");
+        write(jsonWriter);
+        jsonWriter.WriteEndObject();
+        jsonWriter.WritePropertyName("c");
+        write(jsonWriter);
+        jsonWriter.WriteEndObject();
+        jsonWriter.Flush();
+        return stringWriter.ToString();
+    }
+
+    // Last in its object, the empty value ends the line, so the space would be trailing
+    [Fact]
+    public void IndentedLastEmptyValueHasNoTrailingSpace()
+    {
+        var expected = "{\n  \"a\": {\n    \"b\":\n  },\n  \"c\":\n}";
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteRawValue("")));
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteRawValue("".AsSpan())));
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteValue(""), quoteValue: false));
+    }
+
+    [Fact]
+    public void IndentedLastEmptyValueClosedByWriteEndHasNoTrailingSpace()
+    {
+        var stringWriter = new StringWriter
+        {
+            NewLine = "\n"
+        };
+        var jsonWriter = new JsonTextWriter(stringWriter)
+        {
+            Formatting = Formatting.Indented
+        };
+
+        jsonWriter.WriteStartObject();
+        jsonWriter.WritePropertyName("a");
+        jsonWriter.WriteRawValue("");
+        jsonWriter.Close();
+
+        Assert.Equal("{\n  \"a\":\n}", stringWriter.ToString());
+    }
+
+    [Fact]
+    public void IndentedNonEmptyValuesKeepTheSpace()
+    {
+        // A quoted empty string still writes text, so the space stays
+        Assert.Equal("{\n  \"a\": \"\",\n  \"b\": 1\n}", WriteIndented(_ => _.WriteValue("")));
+        Assert.Equal("{\n  \"a\": x,\n  \"b\": 1\n}", WriteIndented(_ => _.WriteRawValue("x")));
+        Assert.Equal("{\n  \"a\": x,\n  \"b\": 1\n}", WriteIndented(_ => _.WriteValue("x"), quoteValue: false));
+    }
+
     [Fact]
     public void EscapeHandlingNone()
     {

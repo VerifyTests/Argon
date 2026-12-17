@@ -575,6 +575,9 @@ public abstract class JsonWriter : IDisposable
 
     void AutoCompleteClose(JsonContainerType type)
     {
+        // the line ends after the empty value, so its held back indent space is dropped
+        pendingIndentSpace = false;
+
         var levelsToComplete = CalculateLevelsToComplete(type);
 
         for (var i = 0; i < levelsToComplete; i++)
@@ -679,7 +682,13 @@ public abstract class JsonWriter : IDisposable
     {
     }
 
-    void AutoComplete(JsonToken tokenBeingWritten)
+    // Set when an indented property's value wrote no text (an empty raw value or an unquoted
+    // empty string). The indent space after the property name is then held back: written
+    // before a following delimiter, so `"a": ,` reads as it always has, and dropped when the
+    // line ends there, so the line does not end in trailing whitespace.
+    bool pendingIndentSpace;
+
+    void AutoComplete(JsonToken tokenBeingWritten, bool isEmptyValue = false)
     {
         // gets new state based on the current state and what is being written
         var newState = stateArray[(int) tokenBeingWritten][(int) currentState];
@@ -689,9 +698,17 @@ public abstract class JsonWriter : IDisposable
             throw JsonWriterException.Create(this, $"Token {tokenBeingWritten} in state {currentState} would result in an invalid JSON object.");
         }
 
+        var writePendingIndentSpace = pendingIndentSpace;
+        pendingIndentSpace = false;
+
         if (currentState is Object or Array &&
             tokenBeingWritten != Comment)
         {
+            if (writePendingIndentSpace)
+            {
+                WriteIndentSpace();
+            }
+
             WriteValueDelimiter();
         }
 
@@ -699,7 +716,14 @@ public abstract class JsonWriter : IDisposable
         {
             if (currentState == Property)
             {
-                WriteIndentSpace();
+                if (isEmptyValue)
+                {
+                    pendingIndentSpace = true;
+                }
+                else
+                {
+                    WriteIndentSpace();
+                }
             }
 
             // don't indent a property when it is the first token to be written (i.e. at the start)
@@ -754,7 +778,7 @@ public abstract class JsonWriter : IDisposable
     {
         // hack. want writer to change state as if a value had been written
         UpdateScopeWithFinishedValue();
-        AutoComplete(Undefined);
+        AutoComplete(Undefined, json is not {Length: > 0});
         WriteRaw(json);
     }
 
@@ -765,7 +789,7 @@ public abstract class JsonWriter : IDisposable
     {
         // hack. want writer to change state as if a value had been written
         UpdateScopeWithFinishedValue();
-        AutoComplete(Undefined);
+        AutoComplete(Undefined, json.IsEmpty);
         WriteRaw(json);
     }
 
@@ -776,7 +800,7 @@ public abstract class JsonWriter : IDisposable
     {
         // hack. want writer to change state as if a value had been written
         UpdateScopeWithFinishedValue();
-        AutoComplete(Undefined);
+        AutoComplete(Undefined, string.IsNullOrEmpty(json));
         WriteRaw(json);
     }
 
@@ -787,7 +811,7 @@ public abstract class JsonWriter : IDisposable
     {
         // hack. want writer to change state as if a value had been written
         UpdateScopeWithFinishedValue();
-        AutoComplete(Undefined);
+        AutoComplete(Undefined, json == null);
         WriteRaw(json);
     }
 
@@ -1581,10 +1605,10 @@ public abstract class JsonWriter : IDisposable
         Push(container);
     }
 
-    internal void InternalWriteValue(JsonToken token)
+    internal void InternalWriteValue(JsonToken token, bool isEmptyValue = false)
     {
         UpdateScopeWithFinishedValue();
-        AutoComplete(token);
+        AutoComplete(token, isEmptyValue);
     }
 
     internal void InternalWriteWhitespace(string ws)

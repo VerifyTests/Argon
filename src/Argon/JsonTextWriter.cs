@@ -356,7 +356,7 @@ public class JsonTextWriter : JsonWriter
     /// </summary>
     public override void WriteValue(string? value)
     {
-        InternalWriteValue(JsonToken.String);
+        InternalWriteValue(JsonToken.String, !QuoteValue && value is {Length: 0});
 
         if (value == null)
         {
@@ -373,7 +373,7 @@ public class JsonTextWriter : JsonWriter
     /// </summary>
     public override void WriteValue(CharSpan value)
     {
-        InternalWriteValue(JsonToken.String);
+        InternalWriteValue(JsonToken.String, !QuoteValue && value.IsEmpty);
 
         WriteEscapedString(value, QuoteValue);
     }
