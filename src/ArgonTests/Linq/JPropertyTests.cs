@@ -30,7 +30,7 @@ public class JPropertyTests : TestFixtureBase
     {
         IList<JToken> p = new JProperty("TestProperty", null);
 
-        var exception = Assert.Throws<JsonException>(() => p.Clear());
+        var exception = Assert.Throws<JsonException>(p.Clear);
         Assert.Equal("Cannot add or remove items from Argon.JProperty.", exception.Message);
     }
 

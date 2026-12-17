@@ -653,7 +653,7 @@ public class ReadTests : TestFixtureBase
         Assert.True(reader.Read());
         Assert.True(reader.Read());
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected character encountered while parsing value: 1. Path 'Test1', line 1, position 14.", exception.Message);
 
         Assert.True(reader.Read());

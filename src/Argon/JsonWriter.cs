@@ -1261,6 +1261,7 @@ public abstract class JsonWriter : IDisposable
 #if NET7_0_OR_GREATER
             if (value is Int128 or UInt128)
             {
+                // ReSharper disable once TailRecursiveCall
                 WriteValue(ConvertUtils.ToBigInteger(value));
                 return;
             }

@@ -45,7 +45,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         Assert.True(reader.Read());
         Assert.Equal(data, reader.ReadAsBytes());
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("After parsing a value an unexpected character was encountered: '. Path '[0]', line 1, position 20.", exception.Message);
     }
 
@@ -110,7 +110,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         Assert.True(reader.Read());
         Assert.Equal("2017-02-04T00:00:00Z", reader.ReadAsString());
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("After parsing a value an unexpected character was encountered: '. Path '[0]', line 1, position 24.", exception.Message);
     }
 
@@ -431,7 +431,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("{"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected end when reading JSON. Path '', line 1, position 1.", exception.Message);
     }
 
@@ -440,7 +440,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("{}"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Error reading bytes. Unexpected token: StartObject. Path '', line 1, position 2.", exception.Message);
     }
 
@@ -622,7 +622,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Error parsing null value. Path '', line 1, position 4.", exception.Message);
     }
 
@@ -644,7 +644,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected character encountered while parsing value: e. Path '', line 1, position 5.", exception.Message);
     }
 
@@ -677,7 +677,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected character encountered while parsing value: p. Path '', line 1, position 1.", exception.Message);
     }
 
@@ -710,7 +710,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected character encountered while parsing value: p. Path '', line 1, position 1.", exception.Message);
     }
 
@@ -719,7 +719,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("[1"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected end when reading bytes. Path '[0]', line 1, position 2.", exception.Message);
     }
 
@@ -728,7 +728,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("[1.0]"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected token when reading bytes: Float. Path '[0]', line 1, position 4.", exception.Message);
     }
 
@@ -738,7 +738,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         var reader = new JsonTextReader(new StringReader("[,'']"));
         reader.Read();
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected character encountered while parsing value: ,. Path '[0]', line 1, position 2.", exception.Message);
 
         Assert.Empty(reader.ReadAsBytes()!);
@@ -750,7 +750,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("]"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected character encountered while parsing value: ]. Path '', line 1, position 1.", exception.Message);
     }
 
@@ -761,7 +761,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         reader.Read();
         Assert.Empty(reader.ReadAsBytes());
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected character encountered while parsing value: ,. Path '[1]', line 1, position 5.", exception.Message);
 
         Assert.Empty(reader.ReadAsBytes()!);
@@ -773,7 +773,7 @@ public class ExceptionHandlingTests : TestFixtureBase
     {
         var reader = new JsonTextReader(new StringReader("true"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unexpected character encountered while parsing value: t. Path '', line 1, position 1.", exception.Message);
     }
 
@@ -785,7 +785,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader($"'{Convert.ToBase64String(helloWorldData)}"));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsBytes);
         Assert.Equal("Unterminated string. Expected delimiter: '. Path '', line 1, position 17.", exception.Message);
     }
 
@@ -863,7 +863,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected end when reading JSON. Path '', line 1, position 3.", exception.Message);
     }
 
@@ -874,7 +874,7 @@ public class ExceptionHandlingTests : TestFixtureBase
 
         var reader = new JsonTextReader(new StringReader(json));
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected end when reading JSON. Path '', line 1, position 3.", exception.Message);
     }
 
@@ -893,7 +893,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         var reader = new JsonTextReader(new StringReader("[,'']"));
         reader.Read();
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected character encountered while parsing value: ,. Path '[0]', line 1, position 2.", exception.Message);
 
         Assert.Equal(string.Empty, reader.ReadAsString());
@@ -907,7 +907,7 @@ public class ExceptionHandlingTests : TestFixtureBase
         reader.Read();
         reader.ReadAsInt32();
 
-        var exception = Assert.Throws<JsonReaderException>(() => reader.ReadAsString());
+        var exception = Assert.Throws<JsonReaderException>(reader.ReadAsString);
         Assert.Equal("Unexpected character encountered while parsing value: ,. Path '[1]', line 1, position 5.", exception.Message);
 
         Assert.Equal(string.Empty, reader.ReadAsString());

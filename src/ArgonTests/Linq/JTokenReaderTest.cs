@@ -332,7 +332,7 @@ public class JTokenReaderTest : TestFixtureBase
         Assert.Equal(JsonToken.PropertyName, jsonReader.TokenType);
         Assert.Equal("Test1", jsonReader.Value);
 
-        var exception = Assert.Throws<JsonReaderException>(() => jsonReader.ReadAsBytes());
+        var exception = Assert.Throws<JsonReaderException>(jsonReader.ReadAsBytes);
         Assert.Equal("Error reading bytes. Unexpected token: Integer. Path 'Test1'.", exception.Message);
     }
 
