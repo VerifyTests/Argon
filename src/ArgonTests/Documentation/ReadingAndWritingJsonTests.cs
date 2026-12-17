@@ -45,6 +45,44 @@ public class ReadingAndWritingJsonTests : TestFixtureBase
     }
 
     [Fact]
+    public void OmitTrailingIndentSpace()
+    {
+        #region OmitTrailingIndentSpace
+
+        var stringWriter = new StringWriter();
+
+        using var jsonWriter = new JsonTextWriter(stringWriter);
+        jsonWriter.Formatting = Formatting.Indented;
+        jsonWriter.QuoteName = false;
+        jsonWriter.QuoteValue = false;
+        jsonWriter.OmitTrailingIndentSpace = true;
+
+        jsonWriter.WriteStartObject();
+        jsonWriter.WritePropertyName("CPU");
+        jsonWriter.WriteValue("");
+        jsonWriter.WritePropertyName("PSU");
+        jsonWriter.WriteValue("");
+        jsonWriter.WriteEndObject();
+
+        // {
+        //   CPU: ,
+        //   PSU:
+        // }
+
+        #endregion
+
+        jsonWriter.Flush();
+        XUnitAssert.AreEqualNormalized(
+            """
+            {
+              CPU: ,
+              PSU:
+            }
+            """,
+            stringWriter.ToString());
+    }
+
+    [Fact]
     public void ReadingJsonText()
     {
         #region ReadingJsonText

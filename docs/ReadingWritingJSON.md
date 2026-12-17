@@ -90,7 +90,40 @@ while (reader.Read())
 // Token: EndArray
 // Token: EndObject
 ```
-<sup><a href='/src/ArgonTests/Documentation/ReadingAndWritingJsonTests.cs#L50-L92' title='Snippet source file'>snippet source</a> | <a href='#snippet-ReadingJsonText' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/ArgonTests/Documentation/ReadingAndWritingJsonTests.cs#L88-L130' title='Snippet source file'>snippet source</a> | <a href='#snippet-ReadingJsonText' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+
+### OmitTrailingIndentSpace
+
+With `Formatting.Indented`, JsonWriter writes a space after each property name, before the value. When the value writes no text, either an empty raw value (`WriteRawValue("")`) or an empty string with `QuoteValue` off, that space can be the last character on the line. Tools that trim trailing whitespace, such as editors that trim on save, then change the output once it is stored in a source file, for example as an inline snapshot.
+
+Setting `OmitTrailingIndentSpace` to `true` leaves that space off when the empty value is the last in its object, so the line ends at the colon. Before a following comma the space is still written, so `CPU: ,` is unchanged. It defaults to `false`, which keeps the output of earlier versions.
+
+<!-- snippet: OmitTrailingIndentSpace -->
+<a id='snippet-OmitTrailingIndentSpace'></a>
+```cs
+var stringWriter = new StringWriter();
+
+using var jsonWriter = new JsonTextWriter(stringWriter);
+jsonWriter.Formatting = Formatting.Indented;
+jsonWriter.QuoteName = false;
+jsonWriter.QuoteValue = false;
+jsonWriter.OmitTrailingIndentSpace = true;
+
+jsonWriter.WriteStartObject();
+jsonWriter.WritePropertyName("CPU");
+jsonWriter.WriteValue("");
+jsonWriter.WritePropertyName("PSU");
+jsonWriter.WriteValue("");
+jsonWriter.WriteEndObject();
+
+// {
+//   CPU: ,
+//   PSU:
+// }
+```
+<sup><a href='/src/ArgonTests/Documentation/ReadingAndWritingJsonTests.cs#L50-L72' title='Snippet source file'>snippet source</a> | <a href='#snippet-OmitTrailingIndentSpace' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 
@@ -112,7 +145,7 @@ var p = serializer.Deserialize<Person>(new JTokenReader(o));
 Console.WriteLine(p.Name);
 // John Smith
 ```
-<sup><a href='/src/ArgonTests/Documentation/ReadingAndWritingJsonTests.cs#L98-L111' title='Snippet source file'>snippet source</a> | <a href='#snippet-ReadingAndWritingJsonLinq' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/src/ArgonTests/Documentation/ReadingAndWritingJsonTests.cs#L136-L149' title='Snippet source file'>snippet source</a> | <a href='#snippet-ReadingAndWritingJsonLinq' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 
