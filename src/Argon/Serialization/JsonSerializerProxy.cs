@@ -167,6 +167,12 @@ class JsonSerializerProxy : JsonSerializer
         set => serializer.EscapeHandling = value;
     }
 
+    public override bool? OmitTrailingIndentSpace
+    {
+        get => serializer.OmitTrailingIndentSpace;
+        set => serializer.OmitTrailingIndentSpace = value;
+    }
+
     public override int? MaxDepth
     {
         get => serializer.MaxDepth;

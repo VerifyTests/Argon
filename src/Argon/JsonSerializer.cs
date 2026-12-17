@@ -186,6 +186,13 @@ public class JsonSerializer
     public virtual EscapeHandling? EscapeHandling { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether, when writing indented JSON text, the space after a property name
+    /// is left off a line it would end. See <see cref="JsonWriter.OmitTrailingIndentSpace" />.
+    /// The default value is <c>false</c>.
+    /// </summary>
+    public virtual bool? OmitTrailingIndentSpace { get; set; }
+
+    /// <summary>
     /// Gets or sets the maximum depth allowed when reading JSON. Reading past this depth will throw a <see cref="JsonReaderException" />.
     /// A null value means there is no maximum.
     /// The default value is <c>64</c>.
@@ -439,6 +446,11 @@ public class JsonSerializer
             serializer.EscapeHandling = settings.EscapeHandling;
         }
 
+        if (settings.OmitTrailingIndentSpace != null)
+        {
+            serializer.OmitTrailingIndentSpace = settings.OmitTrailingIndentSpace;
+        }
+
         if (settings.maxDepthSet)
         {
             serializer.maxDepth = settings.maxDepth;
@@ -669,6 +681,13 @@ public class JsonSerializer
             jsonWriter.EscapeHandling = EscapeHandling.GetValueOrDefault();
         }
 
+        bool? previousOmitTrailingIndentSpace = null;
+        if (OmitTrailingIndentSpace != null && jsonWriter.OmitTrailingIndentSpace != OmitTrailingIndentSpace)
+        {
+            previousOmitTrailingIndentSpace = jsonWriter.OmitTrailingIndentSpace;
+            jsonWriter.OmitTrailingIndentSpace = OmitTrailingIndentSpace.GetValueOrDefault();
+        }
+
         var serializerWriter = new JsonSerializerInternalWriter(this);
         serializerWriter.Serialize(jsonWriter, value, type);
 
@@ -691,6 +710,11 @@ public class JsonSerializer
         if (previousEscapeHandling != null)
         {
             jsonWriter.EscapeHandling = previousEscapeHandling.GetValueOrDefault();
+        }
+
+        if (previousOmitTrailingIndentSpace != null)
+        {
+            jsonWriter.OmitTrailingIndentSpace = previousOmitTrailingIndentSpace.GetValueOrDefault();
         }
     }
 

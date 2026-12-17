@@ -942,6 +942,9 @@ public class JsonSerializerTest : TestFixtureBase
         serializer.EscapeHandling = EscapeHandling.EscapeNonAscii;
         Assert.Equal(EscapeHandling.EscapeNonAscii, serializer.EscapeHandling);
 
+        serializer.OmitTrailingIndentSpace = true;
+        Assert.True(serializer.OmitTrailingIndentSpace);
+
         serializer.TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple;
         Assert.Equal(TypeNameAssemblyFormatHandling.Simple, serializer.TypeNameAssemblyFormatHandling);
 
@@ -1017,6 +1020,9 @@ public class JsonSerializerTest : TestFixtureBase
         settings.EscapeHandling = EscapeHandling.EscapeNonAscii;
         Assert.Equal(EscapeHandling.EscapeNonAscii, settings.EscapeHandling);
 
+        settings.OmitTrailingIndentSpace = true;
+        Assert.True(settings.OmitTrailingIndentSpace);
+
         settings.TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple;
         Assert.Equal(TypeNameAssemblyFormatHandling.Simple, settings.TypeNameAssemblyFormatHandling);
 
@@ -1091,6 +1097,9 @@ public class JsonSerializerTest : TestFixtureBase
 
         proxy.EscapeHandling = EscapeHandling.EscapeNonAscii;
         Assert.Equal(EscapeHandling.EscapeNonAscii, proxy.EscapeHandling);
+
+        proxy.OmitTrailingIndentSpace = true;
+        Assert.True(proxy.OmitTrailingIndentSpace);
 
         proxy.TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple;
         Assert.Equal(TypeNameAssemblyFormatHandling.Simple, proxy.TypeNameAssemblyFormatHandling);
@@ -6514,6 +6523,67 @@ public class JsonSerializerTest : TestFixtureBase
     }
 
     [Fact]
+    public void JsonSerializerOmitTrailingIndentSpace()
+    {
+        var stringWriter = new StringWriter
+        {
+            NewLine = "\n"
+        };
+        var jsonWriter = new JsonTextWriter(stringWriter)
+        {
+            QuoteValue = false
+        };
+
+        var serializer = JsonSerializer.Create(
+            new()
+            {
+                OmitTrailingIndentSpace = true,
+                Formatting = Formatting.Indented
+            });
+        serializer.Serialize(
+            jsonWriter,
+            new
+            {
+                a = "",
+                b = ""
+            });
+
+        // Set for the serialization only, the same as the other writer settings
+        Assert.False(jsonWriter.OmitTrailingIndentSpace);
+        Assert.Equal("{\n  \"a\": ,\n  \"b\":\n}", stringWriter.ToString());
+    }
+
+    // Unset on the serializer, the writer's own value is used
+    [Fact]
+    public void JsonSerializerLeavesWriterOmitTrailingIndentSpace()
+    {
+        var stringWriter = new StringWriter
+        {
+            NewLine = "\n"
+        };
+        var jsonWriter = new JsonTextWriter(stringWriter)
+        {
+            QuoteValue = false,
+            OmitTrailingIndentSpace = true
+        };
+
+        var serializer = JsonSerializer.Create(
+            new()
+            {
+                Formatting = Formatting.Indented
+            });
+        serializer.Serialize(
+            jsonWriter,
+            new
+            {
+                a = ""
+            });
+
+        Assert.True(jsonWriter.OmitTrailingIndentSpace);
+        Assert.Equal("{\n  \"a\":\n}", stringWriter.ToString());
+    }
+
+    [Fact]
     public void JsonSerializerEscapeHandling()
     {
         var stringWriter = new StringWriter();
@@ -7462,6 +7532,9 @@ public class JsonSerializerTest : TestFixtureBase
 
         Assert.Equal(settings.EscapeHandling, clone.EscapeHandling);
         Assert.True(propertyNames.Remove(nameof(JsonSerializerSettings.EscapeHandling)));
+
+        Assert.Equal(settings.OmitTrailingIndentSpace, clone.OmitTrailingIndentSpace);
+        Assert.True(propertyNames.Remove(nameof(JsonSerializerSettings.OmitTrailingIndentSpace)));
 
         Assert.Equal(settings.FloatPrecision, clone.FloatPrecision);
         Assert.True(propertyNames.Remove(nameof(JsonSerializerSettings.FloatPrecision)));

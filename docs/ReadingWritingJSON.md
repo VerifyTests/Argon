@@ -100,6 +100,8 @@ With `Formatting.Indented`, JsonWriter writes a space after each property name, 
 
 Setting `OmitTrailingIndentSpace` to `true` leaves that space off when the empty value is the last in its object, so the line ends at the colon. Before a following comma the space is still written, so `CPU: ,` is unchanged. It defaults to `false`, which keeps the output of earlier versions.
 
+When serializing with `JsonSerializer`, set `JsonSerializerSettings.OmitTrailingIndentSpace` (or `JsonSerializer.OmitTrailingIndentSpace`) instead. Like `Formatting` and `EscapeHandling`, it is applied to the writer for the duration of the serialization, and when it is left `null` the writer's own value is used.
+
 <!-- snippet: OmitTrailingIndentSpace -->
 <a id='snippet-OmitTrailingIndentSpace'></a>
 ```cs

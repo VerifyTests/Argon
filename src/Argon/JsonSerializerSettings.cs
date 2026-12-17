@@ -184,6 +184,13 @@ public class JsonSerializerSettings
     public EscapeHandling? EscapeHandling { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether, when writing indented JSON text, the space after a property name
+    /// is left off a line it would end. See <see cref="JsonWriter.OmitTrailingIndentSpace" />.
+    /// The default value is <c>false</c>.
+    /// </summary>
+    public bool? OmitTrailingIndentSpace { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether there will be a check for additional content after deserializing an object.
     /// The default value is <c>false</c>.
     /// </summary>
@@ -216,6 +223,7 @@ public class JsonSerializerSettings
         Deserialized = original.Deserialized;
         Deserializing = original.Deserializing;
         EscapeHandling = original.EscapeHandling;
+        OmitTrailingIndentSpace = original.OmitTrailingIndentSpace;
         SerializationBinder = original.SerializationBinder;
         ReferenceResolverProvider = original.ReferenceResolverProvider;
         EqualityComparer = original.EqualityComparer;
