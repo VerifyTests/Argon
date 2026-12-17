@@ -232,6 +232,7 @@ public class JsonTextWriterTest : TestFixtureBase
         var jsonWriter = new JsonTextWriter(stringWriter)
         {
             Formatting = Formatting.Indented,
+            OmitTrailingIndentSpace = true,
             QuoteValue = quoteValue
         };
 
@@ -265,7 +266,7 @@ public class JsonTextWriterTest : TestFixtureBase
         Assert.Equal(expected, WriteIndented(_ => _.WriteValue("".AsSpan()), quoteValue: false));
     }
 
-    static string WriteLastIndented(Action<JsonTextWriter> write, bool quoteValue = true)
+    static string WriteLastIndented(Action<JsonTextWriter> write, bool quoteValue = true, bool omitTrailingIndentSpace = true)
     {
         var stringWriter = new StringWriter
         {
@@ -274,6 +275,7 @@ public class JsonTextWriterTest : TestFixtureBase
         var jsonWriter = new JsonTextWriter(stringWriter)
         {
             Formatting = Formatting.Indented,
+            OmitTrailingIndentSpace = omitTrailingIndentSpace,
             QuoteValue = quoteValue
         };
 
@@ -292,7 +294,7 @@ public class JsonTextWriterTest : TestFixtureBase
 
     // Last in its object, the empty value ends the line, so the space would be trailing
     [Fact]
-    public void IndentedLastEmptyValueHasNoTrailingSpace()
+    public void OmitTrailingIndentSpaceAfterLastEmptyValue()
     {
         var expected = "{\n  \"a\": {\n    \"b\":\n  },\n  \"c\":\n}";
         Assert.Equal(expected, WriteLastIndented(_ => _.WriteRawValue("")));
@@ -300,8 +302,19 @@ public class JsonTextWriterTest : TestFixtureBase
         Assert.Equal(expected, WriteLastIndented(_ => _.WriteValue(""), quoteValue: false));
     }
 
+    // Opt in, so output written before the option existed is unchanged
     [Fact]
-    public void IndentedLastEmptyValueClosedByWriteEndHasNoTrailingSpace()
+    public void LastEmptyValueKeepsTrailingIndentSpaceByDefault()
+    {
+        var expected = "{\n  \"a\": {\n    \"b\": \n  },\n  \"c\": \n}";
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteRawValue(""), omitTrailingIndentSpace: false));
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteRawValue("".AsSpan()), omitTrailingIndentSpace: false));
+        Assert.Equal(expected, WriteLastIndented(_ => _.WriteValue(""), quoteValue: false, omitTrailingIndentSpace: false));
+        Assert.False(new JsonTextWriter(new StringWriter()).OmitTrailingIndentSpace);
+    }
+
+    [Fact]
+    public void OmitTrailingIndentSpaceWhenCloseEndsTheLine()
     {
         var stringWriter = new StringWriter
         {
@@ -309,7 +322,8 @@ public class JsonTextWriterTest : TestFixtureBase
         };
         var jsonWriter = new JsonTextWriter(stringWriter)
         {
-            Formatting = Formatting.Indented
+            Formatting = Formatting.Indented,
+            OmitTrailingIndentSpace = true
         };
 
         jsonWriter.WriteStartObject();

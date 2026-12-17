@@ -3,7 +3,7 @@
     TokenType: StartObject,
     LineNumber: 7,
     LinePosition: 1,
-    Path:
+    Path: 
   },
   {
     TokenType: PropertyName,
@@ -81,6 +81,6 @@ name1
     TokenType: EndObject,
     LineNumber: 97,
     LinePosition: 1,
-    Path:
+    Path: 
   }
 ]

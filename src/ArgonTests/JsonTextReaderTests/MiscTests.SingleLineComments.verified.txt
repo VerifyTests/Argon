@@ -10,7 +10,7 @@
     TokenType: StartObject,
     LineNumber: 2,
     LinePosition: 1,
-    Path:
+    Path: 
   },
   {
     TokenType: Comment,
@@ -158,7 +158,7 @@
     TokenType: EndObject,
     LineNumber: 13,
     LinePosition: 1,
-    Path:
+    Path: 
   },
   {
     TokenType: Comment,

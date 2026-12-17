@@ -172,6 +172,15 @@ public abstract class JsonWriter : IDisposable
     public Formatting Formatting { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether, when <see cref="Formatting" /> is <see cref="Formatting.Indented" />,
+    /// the space after a property name is left off a line it would end. That happens when the property's value
+    /// writes no text (an empty raw value, or an empty string with quoting off) and is the last in its object.
+    /// The space is still written before a following delimiter, so <c>"a": ,</c> is unchanged.
+    /// The default is <c>false</c>.
+    /// </summary>
+    public bool OmitTrailingIndentSpace { get; set; }
+
+    /// <summary>
     /// Gets or sets how strings are escaped when writing JSON text.
     /// </summary>
     public EscapeHandling EscapeHandling
@@ -682,8 +691,9 @@ public abstract class JsonWriter : IDisposable
     {
     }
 
-    // Set when an indented property's value wrote no text (an empty raw value or an unquoted
-    // empty string). The indent space after the property name is then held back: written
+    // Set, with OmitTrailingIndentSpace on, when an indented property's value wrote no text (an
+    // empty raw value or an unquoted empty string). The indent space after the property name is
+    // then held back: written
     // before a following delimiter, so `"a": ,` reads as it always has, and dropped when the
     // line ends there, so the line does not end in trailing whitespace.
     bool pendingIndentSpace;
@@ -716,7 +726,8 @@ public abstract class JsonWriter : IDisposable
         {
             if (currentState == Property)
             {
-                if (isEmptyValue)
+                if (isEmptyValue &&
+                    OmitTrailingIndentSpace)
                 {
                     pendingIndentSpace = true;
                 }

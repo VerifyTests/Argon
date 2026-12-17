@@ -1,7 +1,7 @@
 ﻿[
   {
     TokenType: StartObject,
-    Path:
+    Path: 
   },
   {
     TokenType: PropertyName,
@@ -209,6 +209,6 @@
   },
   {
     TokenType: EndObject,
-    Path:
+    Path: 
   }
 ]
