@@ -968,7 +968,6 @@ public class XmlNodeConverter :
                     }
 
                     var firstChar = attributeName[0];
-                    string? attributeValue;
 
                     switch (firstChar)
                     {
@@ -977,12 +976,11 @@ public class XmlNodeConverter :
 
                             attributeName = attributeName[1..];
                             reader.ReadAndAssert();
-                            attributeValue = ConvertTokenToXmlValue(reader)!;
-                            attributeNameValues.Add(attributeName, attributeValue);
+                            attributeNameValues.Add(attributeName, ConvertTokenToXmlValue(reader));
 
                             if (IsNamespaceAttribute(attributeName, out var namespacePrefix))
                             {
-                                manager.AddNamespace(namespacePrefix, attributeValue);
+                                manager.AddNamespace(namespacePrefix, attributeNameValues[attributeName]!);
                             }
 
                             break;
@@ -1031,8 +1029,7 @@ public class XmlNodeConverter :
 
                                     attributeNameValues ??= [];
 
-                                    attributeValue = reader.Value?.ToString();
-                                    attributeNameValues.Add($"{jsonPrefix}:{attributeName}", attributeValue);
+                                    attributeNameValues.Add($"{jsonPrefix}:{attributeName}", reader.Value?.ToString());
                                     break;
                                 default:
                                     finished = true;

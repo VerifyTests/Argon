@@ -6,8 +6,8 @@ namespace Argon;
 
 class BidirectionalDictionary<TFirst, TSecond>(IEqualityComparer<TFirst> firstEqualityComparer,
     IEqualityComparer<TSecond> secondEqualityComparer,
-    string duplicateFirstErrorMessage = "Duplicate item already exists for '{0}'.",
-    string duplicateSecondErrorMessage = "Duplicate item already exists for '{0}'.")
+    [StringSyntax(StringSyntaxAttribute.CompositeFormat)] string duplicateFirstErrorMessage = "Duplicate item already exists for '{0}'.",
+    [StringSyntax(StringSyntaxAttribute.CompositeFormat)] string duplicateSecondErrorMessage = "Duplicate item already exists for '{0}'.")
     where TFirst : notnull
     where TSecond : notnull
 {

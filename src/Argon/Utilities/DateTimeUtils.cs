@@ -6,6 +6,7 @@ namespace Argon;
 
 static class DateTimeUtils
 {
+    [StringSyntax(StringSyntaxAttribute.DateTimeFormat)]
     const string isoDateFormat = "yyyy-MM-ddTHH:mm:ss.FFFFFFFK";
 
     const int daysPer100Years = 36524;

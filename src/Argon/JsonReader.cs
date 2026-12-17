@@ -158,6 +158,7 @@ public abstract class JsonReader : IDisposable
     /// <summary>
     /// Gets the text value of the current JSON token.
     /// </summary>
+    [StringSyntax("*")]
     public virtual object? Value => value;
 
     /// <summary>

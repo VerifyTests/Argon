@@ -13,6 +13,7 @@
     <PackageVersion Include="Polyfill" Version="12.0.0" />
     <PackageVersion Include="ProjectDefaults" Version="1.0.195" />
     <PackageVersion Include="Squash" Version="2.2.0" />
+    <PackageVersion Include="StringSyntaxAttributeAnalyzer" Version="1.7.2" />
     <PackageVersion Include="ProjectFiles" Version="1.8.2" />
     <PackageVersion Include="Sbom" Version="1.0.0" />
     <PackageVersion Include="System.ValueTuple" Version="4.5.0" Pinned="true" />

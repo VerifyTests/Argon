@@ -226,6 +226,7 @@ public abstract class JsonWriter : IDisposable
         }
     }
 
+    [StringSyntax(StringSyntaxAttribute.NumericFormat)]
     protected string FloatFormat { get; private set; } = "R";
 
     /// <summary>

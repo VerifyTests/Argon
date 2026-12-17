@@ -147,7 +147,7 @@ public static class JsonConvert
     public static string ToString(float value) =>
         EnsureDecimalPlace(value, value.ToString("R", InvariantCulture));
 
-    internal static string ToString(float value, FloatFormatHandling handling, char quoteChar, bool nullable, string format)
+    internal static string ToString(float value, FloatFormatHandling handling, char quoteChar, bool nullable, [StringSyntax(StringSyntaxAttribute.NumericFormat)] string format)
     {
         var text = value.ToString(format, InvariantCulture);
         return EnsureFloatFormat(value, EnsureDecimalPlace(value, text), handling, quoteChar, nullable);
@@ -181,7 +181,7 @@ public static class JsonConvert
     public static string ToString(double value) =>
         EnsureDecimalPlace(value, value.ToString("R", InvariantCulture));
 
-    internal static string ToString(double value, FloatFormatHandling handling, char quoteChar, bool nullable, string format)
+    internal static string ToString(double value, FloatFormatHandling handling, char quoteChar, bool nullable, [StringSyntax(StringSyntaxAttribute.NumericFormat)] string format)
     {
         var text = value.ToString(format, InvariantCulture);
         return EnsureFloatFormat(value, EnsureDecimalPlace(value, text), handling, quoteChar, nullable);

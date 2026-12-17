@@ -86,6 +86,7 @@ public class RegexConverter :
 
     static Regex ReadRegexObject(JsonReader reader, JsonSerializer serializer)
     {
+        // language=regex
         string? pattern = null;
         RegexOptions? options = null;
 
