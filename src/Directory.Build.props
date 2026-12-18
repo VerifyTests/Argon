@@ -6,6 +6,9 @@
     <!-- Polyfill's types are marked as embedded, which hides them from the assemblies named in
          InternalsVisibleTo. A project that needs them references Polyfill itself. -->
     <PolyUseEmbeddedAttribute>true</PolyUseEmbeddedAttribute>
+    <!-- Same for the StringSyntaxAttributeAnalyzer generated types (Syntax, ReturnSyntaxAttribute,
+         UnionSyntaxAttribute), so a friend assembly that also references the analyzer sees one copy. -->
+    <StringSyntaxAnalyzer_UseEmbeddedAttribute>true</StringSyntaxAnalyzer_UseEmbeddedAttribute>
     <LangVersion>preview</LangVersion>
     <Version>0.41.0</Version>
     <AssemblyVersion>1.0.0</AssemblyVersion>
