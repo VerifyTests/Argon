@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
-    <PackageVersion Include="Polyfill" Version="12.0.0" />
+    <PackageVersion Include="Polyfill" Version="12.1.0" />
     <PackageVersion Include="ProjectDefaults" Version="1.0.195" />
     <PackageVersion Include="Squash" Version="2.2.0" />
     <PackageVersion Include="StringSyntaxAttributeAnalyzer" Version="1.7.2" />
