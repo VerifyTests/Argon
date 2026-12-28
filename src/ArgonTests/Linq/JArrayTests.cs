@@ -5,6 +5,9 @@
 // ReSharper disable UseObjectOrCollectionInitializer
 
 // ReSharper disable UnusedVariable
+
+using Formatting = Argon.Formatting;
+
 public class JArrayTests : TestFixtureBase
 {
     [Fact]
@@ -475,6 +478,78 @@ public class JArrayTests : TestFixtureBase
         a.ReplaceAll(1);
         Assert.Single(a);
         Assert.Equal(1, (int) a[0]);
+    }
+
+    // the array was emptied before its items were read
+    [Fact]
+    public void ReplaceAllFromOwnItems()
+    {
+        var a = new JArray(1, 2, 3, 4);
+        var kept = a[2];
+
+        a.ReplaceAll(a.Where(_ => (int) _ > 2));
+
+        Assert.Equal("[3,4]", a.ToString(Formatting.None));
+        Assert.Same(kept, a[0]);
+        Assert.Same(a, kept.Parent);
+        Assert.Same(a[1], kept.Next);
+
+        a.ReplaceAll(a.Children().Reverse());
+        Assert.Equal("[4,3]", a.ToString(Formatting.None));
+
+        a.ReplaceAll(a.SelectTokens("$[0]"));
+        Assert.Equal("[4]", a.ToString(Formatting.None));
+
+        a.ReplaceAll(a[0]);
+        Assert.Equal("[4]", a.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void ReplaceAllFromOwnItemsNested()
+    {
+        var a = new JArray(1, 2, 3, 4);
+
+        a.ReplaceAll(new object[]
+        {
+            a.Where(_ => (int) _ > 3)
+        });
+
+        Assert.Equal("[4]", a.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void ReplaceAllWithSelf()
+    {
+        var a = new JArray(1, 2);
+        a.ReplaceAll(a);
+        Assert.Equal("[[1,2]]", a.ToString(Formatting.None));
+
+        // a container that this one is in
+        var inner = (JArray) a[0];
+        inner.ReplaceAll(a);
+        Assert.Equal("[[[[1,2]]]]", a.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void ReplaceAllWithContentThatThrows()
+    {
+        var a = new JArray(1, 2);
+
+        Assert.Throws<InvalidOperationException>(() => a.ReplaceAll(a.Select<JToken, JToken>(_ => throw new InvalidOperationException())));
+
+        Assert.Equal("[1,2]", a.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void ReplaceAllPropertiesFromOwnProperties()
+    {
+        var o = JObject.Parse("""{"a":1,"b":2,"c":3}""");
+
+        o.ReplaceAll(o.Properties().Where(_ => _.Name != "b"));
+
+        Assert.Equal("""{"a":1,"c":3}""", o.ToString(Formatting.None));
+        Assert.Equal(3, (int) o["c"]);
+        Assert.Null(o["b"]);
     }
 
     [Fact]

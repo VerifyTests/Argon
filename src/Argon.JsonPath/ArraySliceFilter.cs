@@ -45,10 +45,11 @@ class ArraySliceFilter :
 
                 if (IsValid(startIndex, stopIndex, positiveStep))
                 {
-                    for (var i = startIndex; IsValid(i, stopIndex, positiveStep); i += stepCount)
+                    // a long, since adding a large step can go past the range of an int
+                    for (long i = startIndex; IsValid(i, stopIndex, positiveStep); i += stepCount)
                     {
                         var count = a.Count;
-                        var match = a[i];
+                        var match = a[(int) i];
 
                         yield return match;
 
@@ -82,7 +83,7 @@ class ArraySliceFilter :
         }
     }
 
-    static bool IsValid(int index, int stopIndex, bool positiveStep)
+    static bool IsValid(long index, int stopIndex, bool positiveStep)
     {
         if (positiveStep)
         {

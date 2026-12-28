@@ -202,164 +202,148 @@ class JPath
             return ParseQuery(indexerCloseChar, scan);
         }
 
-        return ParseArrayIndexer(indexerCloseChar);
+        return ParseArrayIndexer(indexerCloseChar, scan);
     }
 
-    PathFilter ParseArrayIndexer(char indexerCloseChar)
+    PathFilter ParseArrayIndexer(char indexerCloseChar, bool scan)
     {
-        var start = currentIndex;
-        int? end = null;
-        List<int>? indexes = null;
-        var colonCount = 0;
-        int? startIndex = null;
-        int? endIndex = null;
-        int? step = null;
-
-        while (currentIndex < expression.Length)
+        var filter = ParseArraySelectors(indexerCloseChar);
+        if (scan)
         {
-            var currentCharacter = expression[currentIndex];
+            return new ArrayScanFilter(filter);
+        }
 
-            if (currentCharacter == ' ')
+        return filter;
+    }
+
+    // indexes, slices and wildcards, separated by commas
+    PathFilter ParseArraySelectors(char indexerCloseChar)
+    {
+        var filter = ParseArraySelector(indexerCloseChar);
+        if (expression[currentIndex] == indexerCloseChar)
+        {
+            return filter;
+        }
+
+        List<PathFilter> filters = [filter];
+        do
+        {
+            currentIndex++;
+            filters.Add(ParseArraySelector(indexerCloseChar));
+        } while (expression[currentIndex] == ',');
+
+        var indexes = new List<int>(filters.Count);
+        foreach (var item in filters)
+        {
+            if (item is not ArrayIndexFilter {Index: { } index})
             {
-                end = currentIndex;
-                EatWhitespace();
-                continue;
+                return new ArrayUnionFilter(filters);
             }
 
-            if (currentCharacter == indexerCloseChar)
+            indexes.Add(index);
+        }
+
+        return new ArrayMultipleIndexFilter(indexes);
+    }
+
+    // stops at the ',' or the closing character that follows the selector
+    PathFilter ParseArraySelector(char indexerCloseChar)
+    {
+        EatWhitespace();
+        EnsureLength("Path ended with open indexer.");
+
+        PathFilter filter;
+        if (expression[currentIndex] == '*')
+        {
+            currentIndex++;
+            EatWhitespace();
+            EnsureLength("Path ended with open indexer.");
+
+            filter = new ArrayIndexFilter();
+        }
+        else
+        {
+            var index = ParseArrayIndex();
+            if (expression[currentIndex] == ':')
             {
-                var length = (end ?? currentIndex) - start;
-
-                if (indexes != null)
-                {
-                    if (length == 0)
-                    {
-                        throw new JsonException("Array index expected.");
-                    }
-
-                    var indexer = expression.Substring(start, length);
-                    var index = Convert.ToInt32(indexer, InvariantCulture);
-
-                    indexes.Add(index);
-                    return new ArrayMultipleIndexFilter(indexes);
-                }
-
-                if (colonCount > 0)
-                {
-                    if (length > 0)
-                    {
-                        var indexer = expression.Substring(start, length);
-                        var index = Convert.ToInt32(indexer, InvariantCulture);
-
-                        if (colonCount == 1)
-                        {
-                            endIndex = index;
-                        }
-                        else
-                        {
-                            step = index;
-                        }
-                    }
-
-                    return new ArraySliceFilter {Start = startIndex, End = endIndex, Step = step};
-                }
-                // ReSharper disable once RedundantIfElseBlock
-                else
-                {
-                    if (length == 0)
-                    {
-                        throw new JsonException("Array index expected.");
-                    }
-
-                    var indexer = expression.Substring(start, length);
-                    var index = Convert.ToInt32(indexer, InvariantCulture);
-
-                    return new ArrayIndexFilter {Index = index};
-                }
+                filter = ParseArraySlice(index);
             }
-
-            if (currentCharacter == ',')
+            else
             {
-                var length = (end ?? currentIndex) - start;
-
-                if (length == 0)
+                if (index == null &&
+                    IsEndOfSelector(indexerCloseChar))
                 {
                     throw new JsonException("Array index expected.");
                 }
 
-                indexes ??= [];
-
-                var indexer = expression.Substring(start, length);
-                indexes.Add(Convert.ToInt32(indexer, InvariantCulture));
-
-                currentIndex++;
-
-                EatWhitespace();
-
-                start = currentIndex;
-                end = null;
-            }
-            else if (currentCharacter == '*')
-            {
-                currentIndex++;
-                EnsureLength("Path ended with open indexer.");
-                EatWhitespace();
-
-                if (expression[currentIndex] != indexerCloseChar)
+                filter = new ArrayIndexFilter
                 {
-                    throw new JsonException($"Unexpected character while parsing path indexer: {currentCharacter}");
-                }
-
-                return new ArrayIndexFilter();
-            }
-            else if (currentCharacter == ':')
-            {
-                var length = (end ?? currentIndex) - start;
-
-                if (length > 0)
-                {
-                    var indexer = expression.Substring(start, length);
-                    var index = Convert.ToInt32(indexer, InvariantCulture);
-
-                    if (colonCount == 0)
-                    {
-                        startIndex = index;
-                    }
-                    else if (colonCount == 1)
-                    {
-                        endIndex = index;
-                    }
-                    else
-                    {
-                        step = index;
-                    }
-                }
-
-                colonCount++;
-
-                currentIndex++;
-
-                EatWhitespace();
-
-                start = currentIndex;
-                end = null;
-            }
-            else if (!char.IsDigit(currentCharacter) && currentCharacter != '-')
-            {
-                throw new JsonException($"Unexpected character while parsing path indexer: {currentCharacter}");
-            }
-            else
-            {
-                if (end != null)
-                {
-                    throw new JsonException($"Unexpected character while parsing path indexer: {currentCharacter}");
-                }
-
-                currentIndex++;
+                    Index = index
+                };
             }
         }
 
-        throw new JsonException("Path ended with open indexer.");
+        if (IsEndOfSelector(indexerCloseChar))
+        {
+            return filter;
+        }
+
+        throw new JsonException($"Unexpected character while parsing path indexer: {expression[currentIndex]}");
+    }
+
+    bool IsEndOfSelector(char indexerCloseChar) =>
+        expression[currentIndex] == ',' ||
+        expression[currentIndex] == indexerCloseChar;
+
+    ArraySliceFilter ParseArraySlice(int? start)
+    {
+        currentIndex++;
+        var end = ParseArrayIndex();
+
+        int? step = null;
+        if (expression[currentIndex] == ':')
+        {
+            currentIndex++;
+            step = ParseArrayIndex();
+        }
+
+        return new()
+        {
+            Start = start,
+            End = end,
+            Step = step
+        };
+    }
+
+    // null when there is no number, as for the parts of a slice that are left out
+    int? ParseArrayIndex()
+    {
+        EatWhitespace();
+
+        var start = currentIndex;
+        while (currentIndex < expression.Length &&
+               (char.IsDigit(expression[currentIndex]) || expression[currentIndex] == '-'))
+        {
+            currentIndex++;
+        }
+
+        var text = expression.AsSpan(start, currentIndex - start);
+
+        EatWhitespace();
+        EnsureLength("Path ended with open indexer.");
+
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (TryParseInt64(text, out var index) &&
+            index is >= int.MinValue and <= int.MaxValue)
+        {
+            return (int) index;
+        }
+
+        throw new JsonException($"Invalid array index: {text.ToString()}");
     }
 
     void EatWhitespace()
@@ -441,6 +425,7 @@ class JPath
     object ParseSide()
     {
         EatWhitespace();
+        EnsureLength("Path ended with open query.");
 
         if (TryParseExpression(out var expressionPath))
         {
