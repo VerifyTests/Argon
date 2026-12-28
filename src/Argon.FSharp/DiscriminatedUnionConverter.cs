@@ -66,9 +66,10 @@ public class DiscriminatedUnionConverter :
 
             writer.WritePropertyName(resolver?.GetResolvedPropertyName(fieldsPropertyName) ?? fieldsPropertyName);
             writer.WriteStartArray();
-            foreach (var field in fields)
+            for (var i = 0; i < fields.Length; i++)
             {
-                serializer.Serialize(writer, field);
+                // the declared type is what a derived value differs from, and so is written with a type name
+                serializer.Serialize(writer, fields[i], caseInfo.Fields[i].PropertyType);
             }
             writer.WriteEndArray();
         }
@@ -87,7 +88,11 @@ public class DiscriminatedUnionConverter :
 
         UnionCase? caseInfo = null;
         string? caseName = null;
-        JArray? fields = null;
+        object?[]? fieldValues = null;
+        var fieldCount = 0;
+
+        // fields that come before the case, which is needed to know their types
+        JArray? bufferedFields = null;
 
         // start object
         reader.ReadAndAssert();
@@ -95,7 +100,9 @@ public class DiscriminatedUnionConverter :
         while (reader.TokenType == JsonToken.PropertyName)
         {
             var propertyName = (string) reader.GetValue();
-            if (string.Equals(propertyName, casePropertyName, StringComparison.OrdinalIgnoreCase))
+            // a second case could not be applied to fields that have been read as the types of the first
+            if (fieldValues == null &&
+                string.Equals(propertyName, casePropertyName, StringComparison.OrdinalIgnoreCase))
             {
                 reader.ReadAndAssert();
 
@@ -118,7 +125,14 @@ public class DiscriminatedUnionConverter :
                     throw JsonSerializationException.Create(reader, "Union fields must been an array.");
                 }
 
-                fields = (JArray)JToken.ReadFrom(reader);
+                if (caseInfo == null)
+                {
+                    bufferedFields = (JArray) JToken.ReadFrom(reader);
+                }
+                else
+                {
+                    fieldValues = ReadFields(reader, caseInfo, serializer, out fieldCount);
+                }
             }
             else
             {
@@ -133,30 +147,70 @@ public class DiscriminatedUnionConverter :
             throw JsonSerializationException.Create(reader, $"No '{casePropertyName}' property with union name found.");
         }
 
-        var typedFieldValues = new object[caseInfo.Fields.Length];
-
-        if (caseInfo.Fields.Length > 0 && fields == null)
+        if (fieldValues == null)
         {
-            throw JsonSerializationException.Create(reader, $"No '{fieldsPropertyName}' property with union fields found.");
-        }
-
-        if (fields != null)
-        {
-            if (caseInfo.Fields.Length != fields.Count)
+            if (bufferedFields == null &&
+                caseInfo.Fields.Length > 0)
             {
-                throw JsonSerializationException.Create(reader, $"The number of field values does not match the number of properties defined by union '{caseName}'.");
+                throw JsonSerializationException.Create(reader, $"No '{fieldsPropertyName}' property with union fields found.");
             }
 
-            for (var i = 0; i < fields.Count; i++)
-            {
-                var field = fields[i];
-                var fieldProperty = caseInfo.Fields[i];
-
-                typedFieldValues[i] = field.ToObject(fieldProperty.PropertyType, serializer)!;
-            }
+            fieldCount = bufferedFields?.Count ?? 0;
         }
 
-        return caseInfo.Constructor.Invoke(typedFieldValues);
+        if (caseInfo.Fields.Length != fieldCount)
+        {
+            throw JsonSerializationException.Create(reader, $"The number of field values does not match the number of properties defined by union '{caseName}'.");
+        }
+
+        fieldValues ??= ConvertFields(bufferedFields, caseInfo, serializer);
+
+        return caseInfo.Constructor.Invoke(fieldValues!);
+    }
+
+    // fields past the ones the case has are only counted
+    static object?[] ReadFields(JsonReader reader, UnionCase caseInfo, JsonSerializer serializer, out int count)
+    {
+        var fields = caseInfo.Fields;
+        var values = new object?[fields.Length];
+        count = 0;
+
+        while (true)
+        {
+            Type? type = null;
+            if (count < fields.Length)
+            {
+                type = fields[count].PropertyType;
+            }
+
+            reader.ReadItemAndAssert(serializer.GetReadContract(type));
+            if (reader.TokenType == JsonToken.EndArray)
+            {
+                return values;
+            }
+
+            if (type == null)
+            {
+                reader.Skip();
+            }
+            else
+            {
+                values[count] = reader.DeserializeItem(type, serializer);
+            }
+
+            count++;
+        }
+    }
+
+    static object?[] ConvertFields(JArray? fields, UnionCase caseInfo, JsonSerializer serializer)
+    {
+        var values = new object?[caseInfo.Fields.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] = fields![i].ToObject(caseInfo.Fields[i].PropertyType, serializer);
+        }
+
+        return values;
     }
 
     /// <summary>

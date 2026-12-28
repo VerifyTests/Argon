@@ -236,7 +236,7 @@ Points worth knowing:
    expanded through, and a branch that is not itself closed is where inference stops. Serializing a
    type below that boundary throws rather than emitting JSON that cannot be read back.
  * A discriminator is only written where there is a declared type to compare against: a property, a
-   collection item, a dictionary value, or a root serialized with an explicit type. As with
+   collection item, a dictionary value, a union case, or a root serialized with an explicit type. As with
    `TypeNameHandling.Auto`, a root passed without a type carries no discriminator, so use
    `JsonConvert.SerializeObject(value, typeof(PaymentEvent), settings)`.
  * Discriminators are simple type names, so two descendants of the same hierarchy cannot share a name
@@ -248,8 +248,8 @@ Points worth knowing:
    `Argon.MetadataPropertyHandling.ReadAhead` lifts that restriction for payloads from other
    producers, and `Argon.MetadataPropertyHandling.Ignore` disables the feature on read.
 
-See [Unions and closed type hierarchies](Unions.md) for union support, which is unrelated and needs
-no configuration.
+See [Unions and closed type hierarchies](Unions.md) for union support, which needs no configuration
+other than this setting for a case that is a closed type.
 
 
 ## TypeNameAssemblyFormat

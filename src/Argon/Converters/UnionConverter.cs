@@ -28,8 +28,9 @@ public class UnionConverter :
     /// </summary>
     public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
     {
-        var caseValue = UnionInfo.Get(value.GetType())
-            .GetValue(value);
+        var unionType = value.GetType();
+        var info = UnionInfo.Get(unionType);
+        var caseValue = info.GetValue(value);
 
         if (caseValue == null)
         {
@@ -37,8 +38,21 @@ public class UnionConverter :
             return;
         }
 
+        serializer.Serialize(writer, caseValue, GetDeclaredType(unionType, info, caseValue, serializer));
+    }
+
+    static Type GetDeclaredType(Type unionType, UnionInfo info, object caseValue, JsonSerializer serializer)
+    {
+        // a closed type infers a discriminator only for a value that is declared as that type
+        if (serializer.InferClosedTypePolymorphism == true &&
+            info.FindCase(caseValue.GetType()) is { } unionCase &&
+            ClosedTypeInfo.Find(unionCase.CaseType) != null)
+        {
+            return unionCase.CaseType;
+        }
+
         // the union is the declared type, so TypeNameHandling.Auto writes the type of the case
-        serializer.Serialize(writer, caseValue, value.GetType());
+        return unionType;
     }
 
     /// <summary>
@@ -58,6 +72,11 @@ public class UnionConverter :
 
         if (token is JObject payload)
         {
+            if (info.FindClosedCase(payload, serializer) is { } closedCase)
+            {
+                return Construct(unionType, info, closedCase, payload.ToObject(closedCase.CaseType, serializer));
+            }
+
             if (TryReadTypedCase(payload, unionType, info, serializer, out var typed))
             {
                 return typed;

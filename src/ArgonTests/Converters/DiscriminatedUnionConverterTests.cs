@@ -259,6 +259,39 @@ public class DiscriminatedUnionConverterTests : TestFixtureBase
     }
 
     [Fact]
+    public void DeserializeUnion_FieldsBeforeCase()
+    {
+        var rectangle = (Shape.Rectangle) JsonConvert.DeserializeObject<Shape>("""{"Fields":[10.0,5.0],"Case":"Rectangle"}""", unionConverter);
+
+        Assert.Equal(10.0, rectangle.width);
+        Assert.Equal(5.0, rectangle.length);
+    }
+
+    [Fact]
+    public void DeserializeUnion_NoFields()
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<Shape>("""{"Case":"Rectangle"}""", unionConverter));
+        Assert.Equal("No 'Fields' property with union fields found. Path '', line 1, position 20.", exception.Message);
+    }
+
+    // the fields have been read as the types of the first case by then
+    [Fact]
+    public void DeserializeUnion_SecondCaseAfterFields()
+    {
+        var value = """{"Case":"Circle","Fields":[1.0],"Case":"Rectangle"}""";
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<Shape>(value, unionConverter));
+        Assert.Equal("Unexpected property 'Case' found when reading union. Path 'Case', line 1, position 39.", exception.Message);
+    }
+
+    [Fact]
+    public void DeserializeUnion_InvalidFieldReportsItsPath()
+    {
+        var value = """{"Case":"Rectangle","Fields":[1.0,"a"]}""";
+        var exception = Assert.Throws<JsonReaderException>(() => JsonConvert.DeserializeObject<Shape>(value, unionConverter));
+        Assert.StartsWith("Could not convert string to double: a. Path 'Fields[1]', line 1", exception.Message);
+    }
+
+    [Fact]
     public void SerializeUnionWithTypeNameHandlingAndReferenceTracking()
     {
         var settings = new JsonSerializerSettings

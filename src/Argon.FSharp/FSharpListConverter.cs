@@ -20,10 +20,13 @@ public class FSharpListConverter :
 
     public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
     {
+        // the declared type is what a derived item differs from, and so is written with a type name
+        var itemType = value.GetType().GetGenericArguments()[0];
+
         writer.WriteStartArray();
         foreach (var item in (IEnumerable)value)
         {
-            serializer.Serialize(writer, item);
+            serializer.Serialize(writer, item, itemType);
         }
         writer.WriteEndArray();
     }
@@ -42,15 +45,23 @@ public class FSharpListConverter :
     public static FSharpList<T> ReadList<T>(JsonReader reader, JsonSerializer serializer)
     {
         var list = new List<T>();
+        var contract = serializer.GetReadContract(typeof(T));
 
-        reader.ReadAndAssert();
+        reader.ReadItemAndAssert(contract);
         while (reader.TokenType != JsonToken.EndArray)
         {
-            var item = serializer.Deserialize<T>(reader);
+            var item = reader.DeserializeItem(typeof(T), serializer);
 
-            list.Add(item);
+            // None is null, so a null item is only an error for a type that has no null
+            if (item == null &&
+                default(T) != null)
+            {
+                throw JsonSerializationException.Create(reader, $"Error converting value {{null}} to type '{typeof(T)}'.");
+            }
 
-            reader.ReadAndAssert();
+            list.Add((T) item!);
+
+            reader.ReadItemAndAssert(contract);
         }
 
         return ListModule.OfSeq(list);

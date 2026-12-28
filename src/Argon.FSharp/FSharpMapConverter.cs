@@ -30,11 +30,21 @@ public class FSharpMapConverter :
         writeMapCache.Get(value.GetType())(writer, value, serializer);
 
     public static void WriteMap<T, K>(JsonWriter writer, FSharpMap<T, K> value, JsonSerializer serializer)
-        where T : notnull =>
+        where T : notnull
+    {
+        // the type name of the dictionary is written, so it has to be one that can be read and
+        // populated
+        if ((serializer.TypeNameHandling.GetValueOrDefault() & TypeNameHandling.Objects) != 0)
+        {
+            serializer.Serialize(writer, value.ToDictionary(_ => _.Key, _ => _.Value));
+            return;
+        }
+
         // wrap rather than copy: ReadOnlyDictionary is an O(1) view over the map. Its runtime type is not
         // FSharpMap<,> so it routes through the dictionary contract instead of re-entering this converter,
         // whereas ToDictionary allocated a whole Dictionary and rehashed every entry up front.
         serializer.Serialize(writer, new System.Collections.ObjectModel.ReadOnlyDictionary<T, K>(value));
+    }
 
     public override object? ReadJson(JsonReader reader, Type type, object? existingValue, JsonSerializer serializer)
     {
@@ -61,7 +71,9 @@ public class FSharpMapConverter :
     public static FSharpMap<T, K> ReadMap<T, K>(JsonReader reader, JsonSerializer serializer)
         where T : notnull
     {
-        var dictionary = serializer.Deserialize<Dictionary<T, K>>(reader);
+        // IDictionary creates a Dictionary, and also accepts the ReadOnlyDictionary type name that
+        // earlier versions wrote
+        var dictionary = serializer.Deserialize<IDictionary<T, K>>(reader);
 
         return MapModule.OfSeq(dictionary.Select(_ => new Tuple<T, K>(_.Key, _.Value)));
     }
