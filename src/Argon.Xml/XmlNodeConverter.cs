@@ -882,7 +882,7 @@ public class XmlNodeConverter :
         currentNode.AppendChild(nestedArrayElement);
 
         var count = 0;
-        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+        while (ReadUntil(reader, JsonToken.EndArray))
         {
             DeserializeValue(reader, document, manager, propertyName, nestedArrayElement);
             count++;
@@ -962,8 +962,10 @@ public class XmlNodeConverter :
         var finished = false;
 
         // read properties until first non-attribute is encountered
-        while (!finished && reader.Read())
+        while (!finished)
         {
+            reader.ReadAndAssert();
+
             switch (reader.TokenType)
             {
                 case JsonToken.PropertyName:
@@ -1070,7 +1072,7 @@ public class XmlNodeConverter :
             string? version = null;
             string? encoding = null;
             string? standalone = null;
-            while (reader.Read() && reader.TokenType != JsonToken.EndObject)
+            while (ReadUntil(reader, JsonToken.EndObject))
             {
                 switch (reader.Value?.ToString())
                 {
@@ -1107,7 +1109,7 @@ public class XmlNodeConverter :
         string? publicId = null;
         string? systemId = null;
         string? internalSubset = null;
-        while (reader.Read() && reader.TokenType != JsonToken.EndObject)
+        while (ReadUntil(reader, JsonToken.EndObject))
         {
             switch (reader.Value?.ToString())
             {
@@ -1177,7 +1179,7 @@ public class XmlNodeConverter :
                     if (reader.TokenType == JsonToken.StartArray)
                     {
                         var count = 0;
-                        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+                        while (ReadUntil(reader, JsonToken.EndArray))
                         {
                             DeserializeValue(reader, document, manager, propertyName, currentNode);
                             count++;
@@ -1215,6 +1217,15 @@ public class XmlNodeConverter :
             }
         } while (reader.Read());
         // don't read if current token is a property. token was already read when parsing element attributes
+
+        throw JsonSerializationException.Create(reader, "Unexpected end when reading JSON.");
+    }
+
+    // false once the end token is reached. Throws if the content ends before that.
+    static bool ReadUntil(JsonReader reader, JsonToken endToken)
+    {
+        reader.ReadAndAssert();
+        return reader.TokenType != endToken;
     }
 
     /// <summary>

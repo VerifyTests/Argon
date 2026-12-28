@@ -1179,6 +1179,43 @@ public class JsonTextWriterTest : TestFixtureBase
     }
 
     [Fact]
+    public void WriteTokenDirect_LargeInteger()
+    {
+        var stringWriter = new StringWriter();
+
+        using (var jsonWriter = new JsonTextWriter(stringWriter))
+        {
+            jsonWriter.WriteToken(JsonToken.StartArray);
+            jsonWriter.WriteToken(JsonToken.Integer, ulong.MaxValue);
+            jsonWriter.WriteToken(JsonToken.Integer, long.MaxValue + 1UL);
+            jsonWriter.WriteToken(JsonToken.Integer, 1UL);
+            jsonWriter.WriteToken(JsonToken.Integer, long.MinValue);
+            jsonWriter.WriteToken(JsonToken.Integer, DayOfWeek.Friday);
+            jsonWriter.WriteToken(JsonToken.EndArray);
+        }
+
+        Assert.Equal("[18446744073709551615,9223372036854775808,1,-9223372036854775808,5]", stringWriter.ToString());
+    }
+
+    [Fact]
+    public void WriteTokenFromReader_LargeInteger()
+    {
+        var token = new JArray(ulong.MaxValue, 1UL, long.MaxValue);
+
+        var stringWriter = new StringWriter();
+        using (var jsonWriter = new JsonTextWriter(stringWriter))
+        {
+            jsonWriter.WriteToken(token.CreateReader());
+        }
+
+        Assert.Equal("[18446744073709551615,1,9223372036854775807]", stringWriter.ToString());
+
+        var tokenWriter = new JTokenWriter();
+        tokenWriter.WriteToken(token.CreateReader());
+        Assert.True(JToken.DeepEquals(token, tokenWriter.Token));
+    }
+
+    [Fact]
     public async Task WriteTokenDirect_BadValue()
     {
         var stringWriter = new StringWriter();

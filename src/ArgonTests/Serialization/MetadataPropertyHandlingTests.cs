@@ -640,4 +640,79 @@ public class MetadataPropertyHandlingTests : TestFixtureBase
 
         Assert.True(actual.Payload is JObject);
     }
+
+    public record RecordBase(string Name);
+
+    public record RecordItem(string Name, int Size) :
+        RecordBase(Name);
+
+    public record RecordOwner(RecordBase Item, List<RecordItem> Items);
+
+    public class MappedMetadata(string name, string kind)
+    {
+        public string Name { get; } = name;
+
+        [JsonProperty("$type")]
+        public string Kind { get; } = kind;
+    }
+
+    [Theory]
+    [InlineData(MetadataPropertyHandling.Default)]
+    [InlineData(MetadataPropertyHandling.ReadAhead)]
+    public void ConstructorWithMissingMemberError(MetadataPropertyHandling handling)
+    {
+        var settings = new JsonSerializerSettings
+        {
+            TypeNameHandling = TypeNameHandling.All,
+            PreserveReferencesHandling = PreserveReferencesHandling.All,
+            MetadataPropertyHandling = handling,
+            MissingMemberHandling = MissingMemberHandling.Error
+        };
+        var owner = new RecordOwner(new RecordItem("a", 1), [new("b", 2)]);
+
+        var json = JsonConvert.SerializeObject(owner, settings);
+        Assert.Contains("$type", json);
+        Assert.Contains("$id", json);
+        Assert.Contains("$values", json);
+
+        var result = JsonConvert.DeserializeObject<RecordOwner>(json, settings);
+
+        Assert.Equal(owner.Item, result.Item);
+        Assert.Equal(owner.Items, result.Items);
+    }
+
+    [Fact]
+    public void ConstructorWithMissingMemberErrorAndMetadataLast()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            TypeNameHandling = TypeNameHandling.Objects,
+            MetadataPropertyHandling = MetadataPropertyHandling.ReadAhead,
+            MissingMemberHandling = MissingMemberHandling.Error
+        };
+
+        var item = JsonConvert.DeserializeObject<RecordBase>(
+            """{"Name":"a","Size":1,"$id":"1","$type":"MetadataPropertyHandlingTests+RecordItem, ArgonTests"}""",
+            settings);
+        Assert.Equal(new RecordItem("a", 1), item);
+
+        // anything else that has no member is still an error
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<RecordBase>("""{"$type":"MetadataPropertyHandlingTests+RecordItem, ArgonTests","Name":"a","$other":1}""", settings));
+        Assert.StartsWith("Could not find member '$other' on object of type 'RecordItem'.", exception.Message);
+    }
+
+    // a member that is mapped to a metadata name still gets its value
+    [Fact]
+    public void ConstructorWithMappedMetadataName()
+    {
+        var item = JsonConvert.DeserializeObject<MappedMetadata>(
+            """{"name":"a","$type":"b"}""",
+            new JsonSerializerSettings
+            {
+                MetadataPropertyHandling = MetadataPropertyHandling.ReadAhead
+            });
+
+        Assert.Equal("a", item.Name);
+        Assert.Equal("b", item.Kind);
+    }
 }

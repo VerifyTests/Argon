@@ -1047,4 +1047,66 @@ public class ExceptionHandlingTests : TestFixtureBase
         var exception = Assert.Throws<JsonReaderException>(() => reader.Read());
         Assert.Equal("Unexpected end while parsing unquoted property name. Path '', line 1, position 4.", exception.Message);
     }
+
+    // a carriage return makes the reader look one character ahead, which reached the end of the
+    // content before the last character had been read
+    [Theory]
+    [InlineData("{}\r}", "}", 2, 0)]
+    [InlineData("{}\r\n}", "}", 2, 0)]
+    [InlineData("{}\n}", "}", 2, 0)]
+    [InlineData("{} \r }", "}", 2, 1)]
+    [InlineData("[]\r1", "1", 2, 0)]
+    [InlineData("1\r2", "2", 2, 0)]
+    [InlineData("'a'\r,", ",", 2, 0)]
+    public void AdditionalTextAfterNewLine(string json, string text, int line, int position)
+    {
+        var expected = $"Additional text encountered after finished reading JSON content: {text}. Path '', line {line}, position {position}.";
+
+        var exception = Assert.Throws<JsonReaderException>(() => JsonConvert.DeserializeObject(json));
+        Assert.Equal(expected, exception.Message);
+
+        // the typed reads check for the end of the content separately
+        foreach (var read in new Action<JsonReader>[]
+                 {
+                     _ => _.ReadAsInt32(),
+                     _ => _.ReadAsString(),
+                     _ => _.ReadAsBoolean(),
+                     _ => _.ReadAsBytes(),
+                     _ => _.ReadAsDateTime()
+                 })
+        {
+            var reader = new JsonTextReader(new StringReader(json));
+            Assert.True(reader.Read());
+            reader.Skip();
+
+            exception = Assert.Throws<JsonReaderException>(() => read(reader));
+            Assert.Equal(expected, exception.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData("{}\r")]
+    [InlineData("{}\r\n")]
+    [InlineData("{}\r\r")]
+    [InlineData("{}\r ")]
+    [InlineData("{}\r\r\n \t")]
+    public void WhitespaceAfterNewLine(string json)
+    {
+        var reader = new JsonTextReader(new StringReader(json));
+        Assert.True(reader.Read());
+        Assert.True(reader.Read());
+        Assert.False(reader.Read());
+        Assert.False(reader.Read());
+    }
+
+    [Fact]
+    public void CommentAfterNewLine()
+    {
+        var reader = new JsonTextReader(new StringReader("{}\r/**/"));
+        Assert.True(reader.Read());
+        Assert.True(reader.Read());
+        Assert.True(reader.Read());
+        Assert.Equal(JsonToken.Comment, reader.TokenType);
+        Assert.False(reader.Read());
+    }
 }

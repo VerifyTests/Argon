@@ -288,6 +288,12 @@ static class ConvertUtils
         }
 #endif
 
+        // an integer above long.MaxValue is read as a BigInteger, and a ulong enum can hold it
+        if (targetType.IsEnum)
+        {
+            return Enum.ToObject(targetType, FromBigInteger(i, Enum.GetUnderlyingType(targetType)));
+        }
+
         try
         {
             return System.Convert.ChangeType((long) i, targetType, InvariantCulture);

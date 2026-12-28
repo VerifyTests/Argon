@@ -904,7 +904,9 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
                                 false);
                         }
 
-                        if (ConvertUtils.IsInteger(primitiveContract.TypeCode))
+                        // a BigInteger is converted below
+                        if (value is not BigInteger &&
+                            ConvertUtils.IsInteger(primitiveContract.TypeCode))
                         {
                             return Enum.ToObject(contract.NonNullableUnderlyingType, value!);
                         }
@@ -2036,6 +2038,14 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
 
                     var constructorProperty = contract.CreatorParameters.GetClosestMatchProperty(memberName);
                     var memberProperty = contract.Properties.GetClosestMatchProperty(memberName);
+
+                    // the metadata was read ahead, and is still in the content
+                    if (constructorProperty == null &&
+                        memberProperty == null &&
+                        CheckPropertyName(reader, memberName))
+                    {
+                        continue;
+                    }
 
                     // the value is stored by index once it has been read, rather than through
                     // this reference

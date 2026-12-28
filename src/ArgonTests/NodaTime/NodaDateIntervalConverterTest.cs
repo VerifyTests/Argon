@@ -4,6 +4,7 @@
 
 using Argon.NodaTime;
 using NodaTime;
+using NodaTime.Utility;
 using static TestHelper;
 using Formatting = Argon.Formatting;
 
@@ -137,5 +138,45 @@ public class NodaDateIntervalConverterTest
     public class TestObject
     {
         public DateInterval Interval { get; set; }
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("[]")]
+    [InlineData("\"2012-01-02/2013-06-07\"")]
+    public void Deserialize_NotAnObject(string json)
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<DateInterval>(json, settings));
+        Assert.IsType<InvalidNodaDataException>(exception.InnerException);
+        Assert.StartsWith("Unexpected token parsing DateInterval. Expected StartObject, got ", exception.InnerException.Message);
+    }
+
+    [Fact]
+    public void Deserialize_Truncated()
+    {
+        const string json = "{\"Start\":\"2012-01-02\",\"End\":\"2013-06-07\"}";
+
+        for (var length = 1; length < json.Length; length++)
+        {
+            var truncated = json[..length];
+            Assert.ThrowsAny<JsonException>(() => JsonConvert.DeserializeObject<DateInterval>(truncated, settings));
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"Start\":\"2012-01-02\",\"Meta\":{\"End\":\"2014-01-01\"},\"End\":\"2013-06-07\"}")]
+    [InlineData("{\"Meta\":[{\"Start\":1},[2]],\"Start\":\"2012-01-02\",\"End\":\"2013-06-07\",\"Other\":{}}")]
+    [InlineData("{/*c*/\"Start\":\"2012-01-02\",/*c*/\"End\":\"2013-06-07\"/*c*/}")]
+    [InlineData("{\"Start\":/*c*/\"2012-01-02\",\"End\":/*c*/\"2013-06-07\"}")]
+    public void Deserialize_SkipsOtherContent(string json)
+    {
+        var expected = new DateInterval(new LocalDate(2012, 1, 2), new LocalDate(2013, 6, 7));
+
+        Assert.Equal(expected, JsonConvert.DeserializeObject<DateInterval>(json, settings));
+
+        // the reader has to end up after the interval for the next item to be read
+        var list = JsonConvert.DeserializeObject<List<DateInterval>>($"[{json},{json}]", settings);
+        Assert.Equal([expected, expected], list);
     }
 }

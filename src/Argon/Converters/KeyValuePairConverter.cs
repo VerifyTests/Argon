@@ -59,10 +59,15 @@ public class KeyValuePairConverter :
             return null;
         }
 
+        if (reader.TokenType != JsonToken.StartObject)
+        {
+            throw JsonSerializationException.Create(reader, $"Unexpected JSON token when reading KeyValuePair. Expected StartObject, got {reader.TokenType}.");
+        }
+
         object? key = null;
         object? value = null;
 
-        reader.ReadAndAssert();
+        reader.ReadContentAndAssert();
 
         var t = nullable
             ? Nullable.GetUnderlyingType(type)!
@@ -92,7 +97,7 @@ public class KeyValuePairConverter :
                 reader.Skip();
             }
 
-            reader.ReadAndAssert();
+            reader.ReadContentAndAssert();
         }
 
         return reflectionObject.Creator!(key, value);

@@ -793,4 +793,103 @@ public class DataTableConverterTests : TestFixtureBase
             "y"
         }, table.Rows[1]["a"]);
     }
+
+    [Theory]
+    [InlineData("""[{"a":10},{"a":10.7}]""", "10.7", "System.Int64", 19)]
+    [InlineData("""[{"a":10},{"a":-0.5}]""", "-0.5", "System.Int64", 19)]
+    [InlineData("""[{"a":99999999999999999999},{"a":1.5}]""", "1.5", "System.Numerics.BigInteger", 36)]
+    public void FractionInIntegerColumn(string json, string value, string type, int position)
+    {
+        foreach (var floatParseHandling in new[]
+                 {
+                     FloatParseHandling.Double,
+                     FloatParseHandling.Decimal
+                 })
+        {
+            var settings = new JsonSerializerSettings
+            {
+                FloatParseHandling = floatParseHandling
+            };
+            settings.AddDataSetConverters();
+
+            var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<DataTable>(json, settings));
+            Assert.Equal($"Error converting value {value} to type '{type}'. The value has a fractional part. Path '[1].a', line 1, position {position}.", exception.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData(typeof(sbyte))]
+    [InlineData(typeof(byte))]
+    [InlineData(typeof(short))]
+    [InlineData(typeof(ushort))]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(uint))]
+    [InlineData(typeof(long))]
+    [InlineData(typeof(ulong))]
+    [InlineData(typeof(BigInteger))]
+    public void FractionInTypedIntegerColumn(Type type)
+    {
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<TypedColumnTable>("""[{"a":1.5}]""", WithColumn(type)));
+        Assert.Contains("The value has a fractional part.", exception.Message);
+
+        // no digits are lost, so this is still accepted
+        var table = JsonConvert.DeserializeObject<TypedColumnTable>("""[{"a":2.0},{"a":3}]""", WithColumn(type));
+        Assert.Equal("2", table.Rows[0]["a"].ToString());
+        Assert.Equal("3", table.Rows[1]["a"].ToString());
+        Assert.IsType(type, table.Rows[0]["a"]);
+    }
+
+    [Theory]
+    [InlineData(typeof(float))]
+    [InlineData(typeof(double))]
+    [InlineData(typeof(decimal))]
+    public void FractionInTypedFloatColumn(Type type)
+    {
+        var table = JsonConvert.DeserializeObject<TypedColumnTable>("""[{"a":1.5}]""", WithColumn(type));
+
+        Assert.Equal(1.5d, Convert.ToDouble(table.Rows[0]["a"]));
+    }
+
+    // a converter for the column type decides for itself what it accepts
+    [Fact]
+    public void FractionInIntegerColumnWithConverter()
+    {
+        var settings = WithColumn(typeof(long));
+        settings.Converters.Add(new RoundDownConverter());
+
+        var table = JsonConvert.DeserializeObject<TypedColumnTable>("""[{"a":1.9}]""", settings);
+
+        Assert.Equal(1L, table.Rows[0]["a"]);
+    }
+
+    static JsonSerializerSettings WithColumn(Type type)
+    {
+        TypedColumnTable.ColumnType = type;
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+        return settings;
+    }
+
+    public class TypedColumnTable :
+        DataTable
+    {
+        [ThreadStatic]
+        internal static Type ColumnType;
+
+        public TypedColumnTable() =>
+            Columns.Add("a", ColumnType);
+    }
+
+    class RoundDownConverter :
+        JsonConverter<long>
+    {
+        public override void WriteJson(JsonWriter writer, long value, JsonSerializer serializer) =>
+            writer.WriteValue(value);
+
+        public override long ReadJson(JsonReader reader, Type type, long existingValue, bool hasExisting, JsonSerializer serializer) =>
+            (long) Math.Floor(Convert.ToDouble(reader.Value));
+    }
 }

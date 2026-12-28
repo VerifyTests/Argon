@@ -535,80 +535,73 @@ public class JsonSerializer
 
     internal virtual object? TryDeserializeInternal(JsonReader reader, Type? type)
     {
-        SetupReader(
-            reader,
-            out var previousFloatParseHandling,
-            out var previousMaxDepth);
+        var replaced = SetupReader(reader);
 
-        var serializerReader = new JsonSerializerInternalReader(this);
-        var value = serializerReader.Deserialize(reader, type, CheckAdditionalContent);
-
-        ResetReader(
-            reader,
-            previousFloatParseHandling,
-            previousMaxDepth);
-
-        return value;
+        try
+        {
+            var serializerReader = new JsonSerializerInternalReader(this);
+            return serializerReader.Deserialize(reader, type, CheckAdditionalContent);
+        }
+        finally
+        {
+            ResetReader(reader, replaced);
+        }
     }
 
-    internal void SetupReader(
-        JsonReader reader,
-        out FloatParseHandling? previousFloatParseHandling,
-        out int? previousMaxDepth)
+    // The settings of a reader that SetupReader replaced. The flags are there because null is a value
+    // that has to be put back too.
+    internal struct ReplacedReaderSettings
     {
-        if (FloatParseHandling == null ||
-            reader.FloatParseHandling == FloatParseHandling)
+        public FloatParseHandling? FloatParseHandling;
+        public bool HasMaxDepth;
+        public int? MaxDepth;
+        public bool HasPropertyNameTable;
+    }
+
+    internal ReplacedReaderSettings SetupReader(JsonReader reader)
+    {
+        var replaced = new ReplacedReaderSettings();
+
+        if (FloatParseHandling != null &&
+            reader.FloatParseHandling != FloatParseHandling)
         {
-            previousFloatParseHandling = null;
-        }
-        else
-        {
-            previousFloatParseHandling = reader.FloatParseHandling;
+            replaced.FloatParseHandling = reader.FloatParseHandling;
             reader.FloatParseHandling = FloatParseHandling.GetValueOrDefault();
         }
 
         if (maxDepthSet &&
             reader.MaxDepth != maxDepth)
         {
-            previousMaxDepth = reader.MaxDepth;
+            replaced.HasMaxDepth = true;
+            replaced.MaxDepth = reader.MaxDepth;
             reader.MaxDepth = maxDepth;
         }
-        else
+
+        if (reader is JsonTextReader {PropertyNameTable: null} textReader &&
+            contractResolver is not null)
         {
-            previousMaxDepth = null;
+            replaced.HasPropertyNameTable = true;
+            textReader.PropertyNameTable = contractResolver.GetNameTable();
         }
 
-        if (reader is JsonTextReader textReader)
-        {
-            if (textReader.PropertyNameTable == null &&
-                contractResolver is not null)
-            {
-                textReader.PropertyNameTable = contractResolver.GetNameTable();
-            }
-        }
+        return replaced;
     }
 
-    void ResetReader(
-        JsonReader reader,
-        FloatParseHandling? previousFloatParseHandling,
-        int? previousMaxDepth)
+    static void ResetReader(JsonReader reader, ReplacedReaderSettings replaced)
     {
-        // reset reader back to previous options
-        if (previousFloatParseHandling != null)
+        if (replaced.FloatParseHandling != null)
         {
-            reader.FloatParseHandling = previousFloatParseHandling.GetValueOrDefault();
+            reader.FloatParseHandling = replaced.FloatParseHandling.GetValueOrDefault();
         }
 
-        if (maxDepthSet)
+        if (replaced.HasMaxDepth)
         {
-            reader.MaxDepth = previousMaxDepth;
+            reader.MaxDepth = replaced.MaxDepth;
         }
 
-        if (reader is JsonTextReader {PropertyNameTable: not null} textReader &&
-            contractResolver is not null &&
-            textReader.PropertyNameTable == contractResolver.GetNameTable())
+        if (replaced.HasPropertyNameTable)
         {
-            textReader.PropertyNameTable = null;
+            ((JsonTextReader) reader).PropertyNameTable = null;
         }
     }
 
@@ -667,9 +660,12 @@ public class JsonSerializer
             jsonWriter.FloatFormatHandling = FloatFormatHandling.GetValueOrDefault();
         }
 
+        // null is a value that has to be put back too, so it can't stand for unchanged
+        var floatPrecisionReplaced = false;
         byte? previousFloatPrecision = null;
         if (FloatPrecision != null && jsonWriter.FloatPrecision != FloatPrecision)
         {
+            floatPrecisionReplaced = true;
             previousFloatPrecision = jsonWriter.FloatPrecision;
             jsonWriter.FloatPrecision = FloatPrecision;
         }
@@ -688,33 +684,38 @@ public class JsonSerializer
             jsonWriter.OmitTrailingIndentSpace = OmitTrailingIndentSpace.GetValueOrDefault();
         }
 
-        var serializerWriter = new JsonSerializerInternalWriter(this);
-        serializerWriter.Serialize(jsonWriter, value, type);
-
-        // reset writer back to previous options
-        if (previousFormatting != null)
+        try
         {
-            jsonWriter.Formatting = previousFormatting.GetValueOrDefault();
+            var serializerWriter = new JsonSerializerInternalWriter(this);
+            serializerWriter.Serialize(jsonWriter, value, type);
         }
-
-        if (previousFloatFormatHandling != null)
+        finally
         {
-            jsonWriter.FloatFormatHandling = previousFloatFormatHandling.GetValueOrDefault();
-        }
+            // reset writer back to previous options
+            if (previousFormatting != null)
+            {
+                jsonWriter.Formatting = previousFormatting.GetValueOrDefault();
+            }
 
-        if (previousFloatPrecision != null)
-        {
-            jsonWriter.FloatPrecision = previousFloatPrecision;
-        }
+            if (previousFloatFormatHandling != null)
+            {
+                jsonWriter.FloatFormatHandling = previousFloatFormatHandling.GetValueOrDefault();
+            }
 
-        if (previousEscapeHandling != null)
-        {
-            jsonWriter.EscapeHandling = previousEscapeHandling.GetValueOrDefault();
-        }
+            if (floatPrecisionReplaced)
+            {
+                jsonWriter.FloatPrecision = previousFloatPrecision;
+            }
 
-        if (previousOmitTrailingIndentSpace != null)
-        {
-            jsonWriter.OmitTrailingIndentSpace = previousOmitTrailingIndentSpace.GetValueOrDefault();
+            if (previousEscapeHandling != null)
+            {
+                jsonWriter.EscapeHandling = previousEscapeHandling.GetValueOrDefault();
+            }
+
+            if (previousOmitTrailingIndentSpace != null)
+            {
+                jsonWriter.OmitTrailingIndentSpace = previousOmitTrailingIndentSpace.GetValueOrDefault();
+            }
         }
     }
 
