@@ -9,7 +9,7 @@
     <PackageVersion Include="MarkdownSnippets.MsBuild" Version="31.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="NodaTime" Version="3.3.7" />
+    <PackageVersion Include="NodaTime" Version="3.3.9" />
     <PackageVersion Include="Polyfill" Version="12.2.0" />
     <PackageVersion Include="ProjectDefaults" Version="1.0.196" />
     <PackageVersion Include="Squash" Version="2.2.0" />
@@ -23,8 +23,8 @@
     <PackageVersion Include="System.Memory" Version="4.6.3" />
     <PackageVersion Include="System.Collections.Immutable" Version="8.0.0" Pinned="true" />
     <PackageVersion Include="DiffEngine" Version="21.2.4" />
-    <PackageVersion Include="EmptyFiles" Version="8.20.1" />
-    <PackageVersion Include="SimpleInfoName" Version="3.2.1" />
+    <PackageVersion Include="EmptyFiles" Version="8.20.2" />
+    <PackageVersion Include="SimpleInfoName" Version="3.2.2" />
     <PackageVersion Include="Verify" Version="33.9.4" />
   </ItemGroup>
 </Project>
