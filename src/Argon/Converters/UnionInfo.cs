@@ -193,6 +193,38 @@ class UnionInfo
     }
 
     /// <summary>
+    /// The case holding the closed type hierarchy that the type discriminator of the payload belongs
+    /// to, or <c>null</c> when discriminators are not inferred or no hierarchy has it.
+    /// </summary>
+    public Case? FindClosedCase(JObject payload, JsonSerializer serializer)
+    {
+        if (serializer.InferClosedTypePolymorphism != true ||
+            GetMetadataProperty(payload, JsonTypeReflector.TypePropertyName, serializer) is not JValue {Type: JTokenType.String, Value: string discriminator})
+        {
+            return null;
+        }
+
+        var candidates = new List<Case>();
+        foreach (var unionCase in Cases)
+        {
+            // when one hierarchy is nested in another, the nearest case is the one that was written
+            if (ClosedTypeInfo.Find(unionCase.CaseType) is { } closedInfo &&
+                closedInfo.TryGetType(discriminator, out var type) &&
+                FindCase(type) == unionCase)
+            {
+                candidates.Add(unionCase);
+            }
+        }
+
+        if (candidates.Count > 1)
+        {
+            return ResolveStructurally(payload, candidates, serializer, discriminator);
+        }
+
+        return candidates.FirstOrDefault();
+    }
+
+    /// <summary>
     /// Reads a metadata property the same way the serializer would: anywhere in the object when
     /// reading ahead, otherwise only from the run of metadata properties at its start.
     /// </summary>
@@ -279,8 +311,9 @@ class UnionInfo
     }
 
     // several cases share the object shape, so they are told apart by comparing the payload's
-    // property names against each candidate's resolved properties
-    Case ResolveStructurally(JObject payload, List<Case> candidates, JsonSerializer serializer)
+    // property names against each candidate's resolved properties. with a discriminator those are the
+    // properties of the derived type it selects
+    Case ResolveStructurally(JObject payload, List<Case> candidates, JsonSerializer serializer, string? discriminator = null)
     {
         Case? best = null;
         var bestMatched = -1;
@@ -288,8 +321,15 @@ class UnionInfo
 
         foreach (var unionCase in candidates)
         {
+            var type = unionCase.CaseType;
+            if (discriminator != null &&
+                ClosedTypeInfo.Find(type)!.TryGetType(discriminator, out var derivedType))
+            {
+                type = derivedType;
+            }
+
             // a case read by a converter has no property names to compare against
-            if (serializer.ResolveContract(unionCase.CaseType) is not JsonObjectContract contract ||
+            if (serializer.ResolveContract(type) is not JsonObjectContract contract ||
                 GetReadConverter(contract, serializer) != null)
             {
                 continue;
@@ -413,7 +453,7 @@ class UnionInfo
             return Shape.String;
         }
 
-        return GetPrimitiveShape(type);
+        return GetPrimitiveShape((JsonPrimitiveContract) contract);
     }
 
     static Shape GetLinqShape(Type type)
@@ -431,14 +471,15 @@ class UnionInfo
         return Shape.Any;
     }
 
-    static Shape GetPrimitiveShape(Type type)
+    static Shape GetPrimitiveShape(JsonPrimitiveContract contract)
     {
-        if (type.IsEnum)
+        if (contract.NonNullableUnderlyingType.IsEnum)
         {
             return Shape.Number;
         }
 
-        return ConvertUtils.GetTypeCode(type) switch
+        // the contract's code rather than the type's, since it has byte memory as bytes
+        return contract.TypeCode switch
         {
             PrimitiveTypeCode.Boolean or PrimitiveTypeCode.BooleanNullable => Shape.Boolean,
             PrimitiveTypeCode.Char or PrimitiveTypeCode.CharNullable or

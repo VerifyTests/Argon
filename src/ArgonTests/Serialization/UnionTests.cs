@@ -367,6 +367,148 @@ public class UnionTests : TestFixtureBase
 
 #endif
 
+    static JsonSerializerSettings InferClosedTypes =>
+        new()
+        {
+            InferClosedTypePolymorphism = true
+        };
+
+    // the case is the declared type of the value it holds, so a closed case gets a discriminator just
+    // as a property of that type does
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TypeNameHandling.Auto)]
+    public void ClosedTypeCase(TypeNameHandling? handling)
+    {
+        var settings = InferClosedTypes;
+        settings.TypeNameHandling = handling;
+        var authorized = new PaymentAuthorized("p-1", 1.5m);
+
+        var json = JsonConvert.SerializeObject(new EventOrString(authorized), settings);
+
+        Assert.Equal("""{"$type":"PaymentAuthorized","Amount":1.5,"PaymentId":"p-1"}""", json);
+        Assert.Equal(authorized, JsonConvert.DeserializeObject<EventOrString>(json, settings).Value);
+    }
+
+    // the discriminator picks the closed case, since the closed type itself does not have the
+    // properties of the types derived from it
+    [Fact]
+    public void ClosedTypeCaseBesideObjectCase()
+    {
+        List<EventOrCat> values =
+        [
+            new(new PaymentAuthorized("p-1", 1.5m)),
+            new(new Cat("Tibbles", true)),
+            new(new PaymentCaptured("p-2", "r-2"))
+        ];
+
+        var json = JsonConvert.SerializeObject(values, InferClosedTypes);
+
+        Assert.Equal(
+            """[{"$type":"PaymentAuthorized","Amount":1.5,"PaymentId":"p-1"},{"Name":"Tibbles","Indoor":true},{"$type":"PaymentCaptured","Reference":"r-2","PaymentId":"p-2"}]""",
+            json);
+        Assert.Equal(
+            values.Select(_ => _.Value),
+            JsonConvert.DeserializeObject<List<EventOrCat>>(json, InferClosedTypes).Select(_ => _.Value));
+    }
+
+    // two closed cases can each have a derived type of the same name. those are told apart by their
+    // properties, as other object cases are
+    [Fact]
+    public void ClosedTypeCasesSharingDiscriminator()
+    {
+        var first = new SharedNames.First.Square(1);
+        var second = new SharedNames.Second.Square(2);
+
+        var firstJson = JsonConvert.SerializeObject(new EitherShape(first), InferClosedTypes);
+        var secondJson = JsonConvert.SerializeObject(new EitherShape(second), InferClosedTypes);
+
+        Assert.Equal("""{"$type":"Square","Side":1}""", firstJson);
+        Assert.Equal("""{"$type":"Square","Width":2}""", secondJson);
+        Assert.Equal(first, JsonConvert.DeserializeObject<EitherShape>(firstJson, InferClosedTypes).Value);
+        Assert.Equal(second, JsonConvert.DeserializeObject<EitherShape>(secondJson, InferClosedTypes).Value);
+    }
+
+    // both closed types have the derived type, so the nearest case holds it
+    [Fact]
+    public void ClosedTypeCaseNestedInAnother()
+    {
+        var union = new NodeOrBranch((Branch) new NamedLeaf("a"));
+
+        var json = JsonConvert.SerializeObject(union, InferClosedTypes);
+
+        Assert.Equal("""{"$type":"NamedLeaf","Name":"a"}""", json);
+        Assert.Equal(new NamedLeaf("a"), JsonConvert.DeserializeObject<NodeOrBranch>(json, InferClosedTypes).Value);
+    }
+
+    // written by TypeNameHandling.Auto alone, before inference was turned on
+    [Fact]
+    public void ClosedTypeCaseWithFullTypeName()
+    {
+        var settings = InferClosedTypes;
+        settings.TypeNameHandling = TypeNameHandling.Auto;
+        var authorized = new PaymentAuthorized("p-1", 1.5m);
+
+        var json = JsonConvert.SerializeObject(
+            new EventOrString(authorized),
+            new JsonSerializerSettings
+            {
+                TypeNameHandling = TypeNameHandling.Auto
+            });
+
+        Assert.Contains("PaymentAuthorized, ArgonTests", json);
+        Assert.Equal(authorized, JsonConvert.DeserializeObject<EventOrString>(json, settings).Value);
+    }
+
+    [Fact]
+    public void UnknownDiscriminatorForClosedTypeCase()
+    {
+        var exception = Assert.Throws<JsonSerializationException>(
+            () => JsonConvert.DeserializeObject<EventOrString>("""{"$type":"Nonexistent","PaymentId":"p-1"}""", InferClosedTypes));
+
+        Assert.Contains("'Nonexistent' is not a known derived type of closed type", exception.Message);
+    }
+
+    [Fact]
+    public void ClosedTypeCaseWithoutInferenceHasNoDiscriminator() =>
+        Assert.Equal(
+            """{"Amount":1.5,"PaymentId":"p-1"}""",
+            JsonConvert.SerializeObject(new EventOrString(new PaymentAuthorized("p-1", 1.5m))));
+
+#if NET6_0_OR_GREATER
+    // byte memory is written as base64
+    [Fact]
+    public void ByteMemoryCases()
+    {
+        var json = JsonConvert.SerializeObject(new ReadOnlyMemoryOrInt(new ReadOnlyMemory<byte>([1, 2])));
+
+        Assert.Equal(
+            """
+            "AQI="
+            """,
+            json);
+        var readOnlyMemory = Assert.IsType<ReadOnlyMemory<byte>>(JsonConvert.DeserializeObject<ReadOnlyMemoryOrInt>(json).Value);
+        Assert.Equal([1, 2], readOnlyMemory.ToArray());
+
+        var memory = Assert.IsType<Memory<byte>>(JsonConvert.DeserializeObject<NullableMemoryOrInt>(json).Value);
+        Assert.Equal([1, 2], memory.ToArray());
+
+        Assert.Equal(3, JsonConvert.DeserializeObject<ReadOnlyMemoryOrInt>("3").Value);
+        Assert.Equal(3, JsonConvert.DeserializeObject<NullableMemoryOrInt>("3").Value);
+    }
+
+    // any other memory is written as an array
+    [Fact]
+    public void MemoryCase()
+    {
+        var json = JsonConvert.SerializeObject(new IntMemoryOrInt(new ReadOnlyMemory<int>([1, 2])));
+
+        Assert.Equal("[1,2]", json);
+        var memory = Assert.IsType<ReadOnlyMemory<int>>(JsonConvert.DeserializeObject<IntMemoryOrInt>(json).Value);
+        Assert.Equal([1, 2], memory.ToArray());
+    }
+#endif
+
     public class FixedUnionConverter : JsonConverter
     {
         public override bool CanConvert(Type type) =>
@@ -416,6 +558,39 @@ public union JObjectOrInt(JObject, int);
 public union ObjectOrNothing(object);
 
 public union DecimalOrString(decimal, string);
+
+public union EventOrString(PaymentEvent, string);
+
+public union EventOrCat(PaymentEvent, Cat);
+
+public union NodeOrBranch(Node, Branch);
+
+public union EitherShape(SharedNames.First.Shape, SharedNames.Second.Shape);
+
+#if NET6_0_OR_GREATER
+public union ReadOnlyMemoryOrInt(ReadOnlyMemory<byte>, int);
+
+public union NullableMemoryOrInt(Memory<byte>?, int);
+
+public union IntMemoryOrInt(ReadOnlyMemory<int>, int);
+#endif
+
+public static class SharedNames
+{
+    public static class First
+    {
+        public closed record Shape;
+
+        public sealed record Square(int Side) : Shape;
+    }
+
+    public static class Second
+    {
+        public closed record Shape;
+
+        public sealed record Square(int Width) : Shape;
+    }
+}
 
 [JsonConverter(typeof(MoneyConverter))]
 public record Money(decimal Amount, string Currency);

@@ -96,6 +96,8 @@ name of its runtime type:
 {"$type":"PaymentAuthorized","Amount":42.5,"PaymentId":"p-123"}
 ```
 
+A closed type can also be a case of a union. The discriminator then selects the case when reading.
+
 This is off by default. See
 [InferClosedTypePolymorphism](SerializationSettings.md#inferclosedtypepolymorphism) for the details,
 including how it differs from `TypeNameHandling` and what it does not cover.

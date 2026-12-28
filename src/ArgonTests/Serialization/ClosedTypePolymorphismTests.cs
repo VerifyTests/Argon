@@ -208,6 +208,54 @@ public class ClosedTypePolymorphismTests : TestFixtureBase
         Assert.Equal(new Wrapper<int>(7), JsonConvert.DeserializeObject<HasContainer>(json, Infer).Value);
     }
 
+    static void AssertRoundTrip<T>(T value, string discriminator)
+        where T : class
+    {
+        var json = JsonConvert.SerializeObject(value, typeof(T), Infer);
+
+        Assert.StartsWith($$"""{"$type":"{{discriminator}}",""", json);
+        Assert.Equal(value, JsonConvert.DeserializeObject<T>(json, Infer));
+    }
+
+    // a derived type is free to pass its own type parameters to the base in any order or position, so
+    // they are matched to the base's arguments by where they are used
+    [Fact]
+    public void GenericDerivedTypesNeedNotRepeatTheBaseParameters()
+    {
+        AssertRoundTrip<Pair<int, string>>(new SwappedPair<string, int>("a", 1), "SwappedPair");
+        AssertRoundTrip<Pair<int, string>>(new StringPair<int>(1), "StringPair");
+        AssertRoundTrip<Pair<int, string>>(new FixedPair(true), "FixedPair");
+        AssertRoundTrip<Pair<int, int>>(new SamePair<int>(1), "SamePair");
+    }
+
+    [Fact]
+    public void GenericDerivedTypeWithConstructedBaseArguments()
+    {
+        AssertRoundTrip<Pair<KeyValuePair<int, string>, int?>>(new ConstructedPair<int, string>(1, "a"), "ConstructedPair");
+        AssertRoundTrip<Pair<int[], string>>(new ArrayPair<int>(1), "ArrayPair");
+    }
+
+    // the closed type in the middle has fewer type parameters than the root of the hierarchy
+    [Fact]
+    public void GenericNestedHierarchyWithFewerParameters() =>
+        AssertRoundTrip<Pair<int, List<int>>>(new ListPairLeaf<int>(1), "ListPairLeaf");
+
+    [Fact]
+    public void GenericDerivedTypeNestedInItsBase() =>
+        AssertRoundTrip<Outer<int>>(new Outer<int>.Leaf(1), "Leaf");
+
+    // StringPair<> derives from Pair<, string>, so it can not be a Pair<int, bool>
+    [Fact]
+    public void GenericDerivedTypeThatCannotMatchIsNotOffered()
+    {
+        AssertRoundTrip<Pair<int, bool>>(new SwappedPair<bool, int>(true, 1), "SwappedPair");
+
+        var exception = Assert.Throws<JsonSerializationException>(
+            () => JsonConvert.DeserializeObject<Pair<int, bool>>("""{"$type":"StringPair","Left":1}""", Infer));
+
+        Assert.Contains("'StringPair' is not a known derived type of closed type", exception.Message);
+    }
+
     // the default metadata handling only inspects the first property, which is where the writer puts
     // the discriminator. ReadAhead is what lifts that restriction
     [Fact]
@@ -300,6 +348,30 @@ namespace ClosedTypeFixtures
     public closed record Container<T>(T Value);
 
     public sealed record Wrapper<T>(T Value) : Container<T>(Value);
+
+    public closed record Pair<TFirst, TSecond>;
+
+    public sealed record SwappedPair<TLeft, TRight>(TLeft Left, TRight Right) : Pair<TRight, TLeft>;
+
+    public sealed record StringPair<T>(T Left) : Pair<T, string>;
+
+    public sealed record FixedPair(bool Flag) : Pair<int, string>;
+
+    public sealed record SamePair<T>(T Value) : Pair<T, T>;
+
+    public sealed record ConstructedPair<TKey, TValue>(TKey Key, TValue Value) : Pair<KeyValuePair<TKey, TValue>, TKey?>
+        where TKey : struct;
+
+    public sealed record ArrayPair<T>(T Value) : Pair<T[], string>;
+
+    public closed record ListPair<T> : Pair<T, List<T>>;
+
+    public sealed record ListPairLeaf<T>(T Value) : ListPair<T>;
+
+    public closed record Outer<T>
+    {
+        public sealed record Leaf(T Value) : Outer<T>;
+    }
 
     public closed record AmbiguousBase;
 

@@ -142,7 +142,8 @@ partial class ClosedTypeInfo
     }
 
     // `closed record Shape<T>` records typeof(Circle<>), because an attribute argument cannot
-    // reference T, so the declaring type's arguments are re-applied
+    // reference T. the derived type can reorder, repeat, wrap or fix the base's arguments, so its own
+    // are inferred from where its type parameters are used in the base
     static Type? Close(Type declaring, Type derived)
     {
         if (!derived.IsGenericTypeDefinition)
@@ -155,8 +156,18 @@ partial class ClosedTypeInfo
             return null;
         }
 
-        var arguments = declaring.GetGenericArguments();
-        if (arguments.Length != derived.GetGenericArguments().Length)
+        var definition = declaring.GetGenericTypeDefinition();
+        var baseType = derived.BaseType;
+        while (baseType != null &&
+               !baseType.IsGenericDefinition(definition))
+        {
+            baseType = baseType.BaseType;
+        }
+
+        var arguments = new Type[derived.GetGenericArguments().Length];
+        if (baseType == null ||
+            !TryInferArguments(baseType, declaring, arguments) ||
+            arguments.Contains(null))
         {
             return null;
         }
@@ -170,6 +181,46 @@ partial class ClosedTypeInfo
             // a generic constraint the declaring type's arguments do not satisfy
             return null;
         }
+    }
+
+    // finds the arguments that turn the pattern, which uses the type parameters of a derived type,
+    // into the actual type. false when no arguments can
+    static bool TryInferArguments(Type pattern, Type actual, Type?[] arguments)
+    {
+        if (pattern.IsGenericParameter)
+        {
+            var position = pattern.GenericParameterPosition;
+            arguments[position] ??= actual;
+            return arguments[position] == actual;
+        }
+
+        if (!pattern.ContainsGenericParameters)
+        {
+            return pattern == actual;
+        }
+
+        if (pattern.IsArray)
+        {
+            return actual.IsArray &&
+                   TryInferArguments(pattern.GetElementType()!, actual.GetElementType()!, arguments);
+        }
+
+        if (!actual.IsGenericDefinition(pattern.GetGenericTypeDefinition()))
+        {
+            return false;
+        }
+
+        var patternArguments = pattern.GetGenericArguments();
+        var actualArguments = actual.GetGenericArguments();
+        for (var index = 0; index < patternArguments.Length; index++)
+        {
+            if (!TryInferArguments(patternArguments[index], actualArguments[index], arguments))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     static string Discriminator(Type type)
