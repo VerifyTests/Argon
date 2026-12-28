@@ -1260,6 +1260,14 @@ public abstract class JsonReader : IDisposable
         }
     }
 
+    internal void ReadContentAndAssert()
+    {
+        do
+        {
+            ReadAndAssert();
+        } while (TokenType == JsonToken.Comment);
+    }
+
     internal void ReadForTypeAndAssert(JsonContract? contract, bool hasConverter)
     {
         if (!ReadForType(contract, hasConverter))

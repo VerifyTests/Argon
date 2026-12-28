@@ -4,6 +4,7 @@
 
 using Argon.NodaTime;
 using NodaTime;
+using NodaTime.Utility;
 using static TestHelper;
 using Formatting = Argon.Formatting;
 
@@ -138,5 +139,45 @@ public class NodaIntervalConverterTest
     public class TestObject
     {
         public Interval Interval { get; set; }
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("[]")]
+    [InlineData("\"2012-01-02T03:04:05Z/2013-06-07T08:09:10Z\"")]
+    public void Deserialize_NotAnObject(string json)
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<Interval>(json, settings));
+        Assert.IsType<InvalidNodaDataException>(exception.InnerException);
+        Assert.StartsWith("Unexpected token parsing Interval. Expected StartObject, got ", exception.InnerException.Message);
+    }
+
+    [Fact]
+    public void Deserialize_Truncated()
+    {
+        const string json = "{\"Start\":\"2012-01-02T03:04:05Z\",\"End\":\"2013-06-07T08:09:10Z\"}";
+
+        for (var length = 1; length < json.Length; length++)
+        {
+            var truncated = json[..length];
+            Assert.ThrowsAny<JsonException>(() => JsonConvert.DeserializeObject<Interval>(truncated, settings));
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"Start\":\"2012-01-02T03:04:05Z\",\"Meta\":{\"End\":\"2014-01-01T00:00:00Z\"},\"End\":\"2013-06-07T08:09:10Z\"}")]
+    [InlineData("{\"Meta\":[{\"Start\":1},[2]],\"Start\":\"2012-01-02T03:04:05Z\",\"End\":\"2013-06-07T08:09:10Z\",\"Other\":{}}")]
+    [InlineData("{/*c*/\"Start\":\"2012-01-02T03:04:05Z\",/*c*/\"End\":\"2013-06-07T08:09:10Z\"/*c*/}")]
+    [InlineData("{\"Start\":/*c*/\"2012-01-02T03:04:05Z\",\"End\":/*c*/\"2013-06-07T08:09:10Z\"}")]
+    public void Deserialize_SkipsOtherContent(string json)
+    {
+        var expected = new Interval(Instant.FromUtc(2012, 1, 2, 3, 4, 5), Instant.FromUtc(2013, 6, 7, 8, 9, 10));
+
+        Assert.Equal(expected, JsonConvert.DeserializeObject<Interval>(json, settings));
+
+        // the reader has to end up after the interval for the next item to be read
+        var list = JsonConvert.DeserializeObject<List<Interval>>($"[{json},{json}]", settings);
+        Assert.Equal([expected, expected], list);
     }
 }

@@ -189,7 +189,36 @@ public class DataTableConverter :
             return DBNull.Value;
         }
 
+        // the conversion would round the value to fit. A converter for the type decides for itself.
+        if (reader.TokenType == JsonToken.Float &&
+            HasFraction(reader.Value) &&
+            IsInteger(column.DataType) &&
+            serializer.GetMatchingConverter(column.DataType) == null)
+        {
+            throw JsonSerializationException.Create(reader, $"Error converting value {MiscellaneousUtils.ToString(reader.Value)} to type '{column.DataType}'. The value has a fractional part.");
+        }
+
         return serializer.TryDeserialize(reader, column.DataType) ?? DBNull.Value;
+    }
+
+    // NaN and the infinities have no fraction, and already fail to convert
+    static bool HasFraction(object value) =>
+        value switch
+        {
+            decimal number => number % 1 != 0,
+            double number => Math.Abs(number % 1) > 0,
+            float number => Math.Abs(number % 1) > 0,
+#if NET6_0_OR_GREATER
+            Half number => Math.Abs((float) number % 1) > 0,
+#endif
+            _ => false
+        };
+
+    static bool IsInteger(Type type)
+    {
+        var typeCode = ConvertUtils.GetTypeCode(type);
+        return ConvertUtils.IsInteger(typeCode) ||
+               typeCode is PrimitiveTypeCode.BigInteger or PrimitiveTypeCode.Int128 or PrimitiveTypeCode.UInt128;
     }
 
     static DataColumn GetColumn(JsonReader reader, DataTable table, string name)

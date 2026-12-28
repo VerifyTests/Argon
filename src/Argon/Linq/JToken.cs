@@ -1766,7 +1766,13 @@ public abstract class JToken :
                 if (Type == JTokenType.Integer)
                 {
                     var enumType = type.IsEnum ? type : Nullable.GetUnderlyingType(type)!;
-                    return Enum.ToObject(enumType, ((JValue) this).GetValue());
+                    var value = ((JValue) this).GetValue();
+                    if (value is BigInteger integer)
+                    {
+                        return ConvertUtils.FromBigInteger(integer, enumType);
+                    }
+
+                    return Enum.ToObject(enumType, value);
                 }
             }
 
@@ -1876,7 +1882,7 @@ public abstract class JToken :
         // This is required because the serializer won't update settings when used inside of a converter.
         if (serializer is JsonSerializerProxy proxy)
         {
-            proxy.serializer.SetupReader(jsonReader, out _, out _);
+            proxy.serializer.SetupReader(jsonReader);
         }
 
         return serializer.TryDeserialize(jsonReader, type);

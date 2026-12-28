@@ -1002,6 +1002,79 @@ public class StringEnumConverterTests : TestFixtureBase
 
         Assert.Equal(EnumMemberWithDifferentCases.Minute, e);
     }
+
+    public enum LargeEnum :
+        ulong
+    {
+        Zero = 0,
+        HighBit = 9223372036854775808,
+        Max = ulong.MaxValue
+    }
+
+    public enum LongEnum :
+        long
+    {
+        Min = long.MinValue
+    }
+
+    [Theory]
+    [InlineData(LargeEnum.Zero, "0")]
+    [InlineData(LargeEnum.HighBit, "9223372036854775808")]
+    [InlineData(LargeEnum.Max, "18446744073709551615")]
+    public void LargeUnsignedValue(LargeEnum value, string number)
+    {
+        foreach (var settings in new JsonSerializerSettings[]
+                 {
+                     new(),
+                     new()
+                     {
+                         Converters =
+                         [
+                             new StringEnumConverter()
+                         ]
+                     }
+                 })
+        {
+            Assert.Equal(value, JsonConvert.DeserializeObject<LargeEnum>(number, settings));
+            Assert.Equal(value, JsonConvert.DeserializeObject<LargeEnum?>(number, settings));
+            Assert.Equal(value, JsonConvert.DeserializeObject<LargeEnum>(JsonConvert.SerializeObject(value, settings), settings));
+
+            var container = JsonConvert.DeserializeObject<EnumContainer<LargeEnum>>($$"""{"Enum":{{number}}}""", settings);
+            Assert.Equal(value, container.Enum);
+
+            var serializer = JsonSerializer.Create(settings);
+            Assert.Equal(value, JToken.Parse(number).ToObject<LargeEnum>(serializer));
+            Assert.Equal(value, new JValue((ulong) value).ToObject<LargeEnum>(serializer));
+        }
+
+        Assert.Equal(value, JToken.Parse(number).ToObject<LargeEnum>());
+        Assert.Equal(value, JToken.Parse(number).ToObject<LargeEnum?>());
+    }
+
+    [Theory]
+    [InlineData("18446744073709551616", typeof(LargeEnum))]
+    [InlineData("-9223372036854775809", typeof(LargeEnum))]
+    [InlineData("9223372036854775808", typeof(LongEnum))]
+    [InlineData("-9223372036854775809", typeof(LongEnum))]
+    [InlineData("9223372036854775808", typeof(StoreColor))]
+    public void IntegerOutOfRange(string number, Type type)
+    {
+        foreach (var settings in new JsonSerializerSettings[]
+                 {
+                     new(),
+                     new()
+                     {
+                         Converters =
+                         [
+                             new StringEnumConverter()
+                         ]
+                     }
+                 })
+        {
+            var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject(number, type, settings));
+            Assert.StartsWith($"Error converting value {number} to type '", exception.Message);
+        }
+    }
 }
 
 [DataContract]

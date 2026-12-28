@@ -3576,6 +3576,49 @@ public class XmlNodeConverterTest : TestFixtureBase
     // the declaration, document type and processing instructions were written as properties with
     // no object around them
     [Theory]
+    [InlineData("""{"root":{"@a":"1","b":[1,[2,3]],"c":{"d":null}}}""")]
+    [InlineData("""{"?xml":{"@version":"1.0","@encoding":"utf-8"},"!DOCTYPE":{"@name":"root"},"root":{"a":{}}}""")]
+    [InlineData("""{"root":{"$id":"1","$values":[1,2]}}""")]
+    [InlineData("""{"root":[{"a":1}]}""")]
+    public void TruncatedJson(string json)
+    {
+        Assert.NotNull(JsonXmlConvert.DeserializeXmlNode(json));
+        Assert.NotNull(JsonXmlConvert.DeserializeXNode(json));
+        Assert.NotNull(JsonXmlConvert.DeserializeXmlNode(json, null, true));
+
+        for (var length = 1; length < json.Length; length++)
+        {
+            var truncated = json[..length];
+            Assert.ThrowsAny<JsonException>(() => JsonXmlConvert.DeserializeXmlNode(truncated));
+            Assert.ThrowsAny<JsonException>(() => JsonXmlConvert.DeserializeXNode(truncated));
+            Assert.ThrowsAny<JsonException>(() => JsonXmlConvert.DeserializeXmlNode(truncated, null, true));
+        }
+    }
+
+    [Fact]
+    public void TruncatedJsonWithDeserializeRootElementName()
+    {
+        const string json = """{"a":1,"b":[1,[2]],"c":{"d":2}}""";
+
+        Assert.NotNull(JsonXmlConvert.DeserializeXmlNode(json, "root"));
+        Assert.NotNull(JsonXmlConvert.DeserializeXmlNode(json, "root", true, true));
+
+        for (var length = 1; length < json.Length; length++)
+        {
+            var truncated = json[..length];
+            Assert.ThrowsAny<JsonException>(() => JsonXmlConvert.DeserializeXmlNode(truncated, "root"));
+            Assert.ThrowsAny<JsonException>(() => JsonXmlConvert.DeserializeXmlNode(truncated, "root", true, true));
+        }
+    }
+
+    [Fact]
+    public void TruncatedJsonMessage()
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonXmlConvert.DeserializeXmlNode("""{"root":{"a":1"""));
+        Assert.Equal("Unexpected end when reading JSON. Path 'root.a', line 1, position 14.", exception.Message);
+    }
+
+    [Theory]
     [InlineData("<?xml version='1.0' encoding='utf-8'?><root><a>1</a></root>")]
     [InlineData("<!DOCTYPE root><root><a>1</a></root>")]
     [InlineData("<?target data?><root><a>1</a></root>")]

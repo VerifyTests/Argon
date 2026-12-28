@@ -21,32 +21,37 @@ sealed class NodaDateIntervalConverter :
     /// <returns>The <see cref="DateInterval"/> identified in the JSON.</returns>
     protected override DateInterval ReadJsonImpl(JsonReader reader, JsonSerializer serializer)
     {
+        if (reader.TokenType != JsonToken.StartObject)
+        {
+            throw new InvalidNodaDataException(
+                $"Unexpected token parsing DateInterval. Expected StartObject, got {reader.TokenType}.");
+        }
+
+        var startPropertyName = serializer.ResolvePropertyName(nameof(Interval.Start));
+        var endPropertyName = serializer.ResolvePropertyName(nameof(Interval.End));
         LocalDate? startLocalDate = null;
         LocalDate? endLocalDate = null;
-        while (reader.Read())
+
+        reader.ReadContentAndAssert();
+        while (reader.TokenType == JsonToken.PropertyName)
         {
-            if (reader.TokenType != JsonToken.PropertyName)
-            {
-                break;
-            }
-
             var propertyName = reader.StringValue;
-            if (!reader.Read())
-            {
-                break;
-            }
+            reader.ReadContentAndAssert();
 
-            var startPropertyName = serializer.ResolvePropertyName(nameof(Interval.Start));
             if (string.Equals(propertyName, startPropertyName, StringComparison.OrdinalIgnoreCase))
             {
                 startLocalDate = serializer.TryDeserialize<LocalDate>(reader);
             }
-
-            var endPropertyName = serializer.ResolvePropertyName(nameof(Interval.End));
-            if (string.Equals(propertyName, endPropertyName, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(propertyName, endPropertyName, StringComparison.OrdinalIgnoreCase))
             {
                 endLocalDate = serializer.TryDeserialize<LocalDate>(reader);
             }
+            else
+            {
+                reader.Skip();
+            }
+
+            reader.ReadContentAndAssert();
         }
 
         if (!startLocalDate.HasValue)

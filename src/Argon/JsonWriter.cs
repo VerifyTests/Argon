@@ -397,6 +397,10 @@ public abstract class JsonWriter : IDisposable
                 {
                     WriteValue(integer);
                 }
+                else if (value is ulong unsigned)
+                {
+                    WriteValue(unsigned);
+                }
 #if NET7_0_OR_GREATER
                 else if (value is Int128 or UInt128)
                 {

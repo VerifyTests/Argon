@@ -21,34 +21,37 @@ sealed class NodaIntervalConverter :
     /// <returns>The <see cref="Interval"/> identified in the JSON.</returns>
     protected override Interval ReadJsonImpl(JsonReader reader, JsonSerializer serializer)
     {
+        if (reader.TokenType != JsonToken.StartObject)
+        {
+            throw new InvalidNodaDataException(
+                $"Unexpected token parsing Interval. Expected StartObject, got {reader.TokenType}.");
+        }
+
+        var startPropertyName = serializer.ResolvePropertyName(nameof(Interval.Start));
+        var endPropertyName = serializer.ResolvePropertyName(nameof(Interval.End));
         Instant? startInstant = null;
         Instant? endInstant = null;
-        while (reader.Read())
+
+        reader.ReadContentAndAssert();
+        while (reader.TokenType == JsonToken.PropertyName)
         {
-            if (reader.TokenType != JsonToken.PropertyName)
-            {
-                break;
-            }
-
             var propertyName = reader.StringValue;
-            // If we haven't got a property value, that's pretty weird. Break out of the loop,
-            // and let JSON.NET fail appropriately...
-            if (!reader.Read())
-            {
-                break;
-            }
+            reader.ReadContentAndAssert();
 
-            var startPropertyName = serializer.ResolvePropertyName(nameof(Interval.Start));
             if (string.Equals(propertyName, startPropertyName, StringComparison.OrdinalIgnoreCase))
             {
                 startInstant = serializer.TryDeserialize<Instant>(reader);
             }
-
-            var endPropertyName = serializer.ResolvePropertyName(nameof(Interval.End));
-            if (string.Equals(propertyName, endPropertyName, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(propertyName, endPropertyName, StringComparison.OrdinalIgnoreCase))
             {
                 endInstant = serializer.TryDeserialize<Instant>(reader);
             }
+            else
+            {
+                reader.Skip();
+            }
+
+            reader.ReadContentAndAssert();
         }
 
         return new(startInstant, endInstant);

@@ -325,7 +325,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                     if (EnsureChars(0, false))
                     {
                         EatWhitespace();
-                        if (isEndOfFile)
+                        if (IsAtEnd)
                         {
                             SetToken(JsonToken.None);
                             return false;
@@ -958,7 +958,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
         if (EnsureChars(0, false))
         {
             EatWhitespace();
-            if (isEndOfFile)
+            if (IsAtEnd)
             {
                 return;
             }
@@ -1701,6 +1701,10 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
 
         SetNewLine(EnsureChars(1, append));
     }
+
+    // only valid after EatWhitespace, which reads more characters when it runs out. isEndOfFile can't
+    // be used, since looking past a carriage return sets it while there is still a character to read.
+    bool IsAtEnd => charPos == charsUsed;
 
     void EatWhitespace()
     {
