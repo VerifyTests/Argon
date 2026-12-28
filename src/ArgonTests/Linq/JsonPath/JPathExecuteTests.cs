@@ -1715,4 +1715,303 @@ public class JPathExecuteTests : TestFixtureBase
         var exception = Assert.Throws<JsonException>(() => tokens.MoveNext());
         Assert.Equal("Index 5 outside the bounds of JArray.", exception.Message);
     }
+
+    // the '..' was ignored in front of an array indexer
+    [Theory]
+    [InlineData("$..[0]", "[[1,[2,3]],1,2,4,5]")]
+    [InlineData("..[0]", "[[1,[2,3]],1,2,4,5]")]
+    [InlineData("$..[1]", "[[2,3],3,6]")]
+    [InlineData("$..[1,0]", "[[1,[2,3]],[2,3],1,3,2,4,6,5]")]
+    [InlineData("$..[-1:]", "[[1,[2,3]],[2,3],3,4,6]")]
+    [InlineData("$..[*]", "[[1,[2,3]],1,[2,3],2,3,4,5,6]")]
+    [InlineData("$..b[0]", "[4]")]
+    [InlineData("$.a..[0]", "[[1,[2,3]],1,2]")]
+    [InlineData("$..[1][0]", "[2]")]
+    [InlineData("$..[9]", "[]")]
+    public void ScanArrayIndexer(string path, string expected)
+    {
+        var o = JObject.Parse("""{"a":[[1,[2,3]]],"b":[4],"c":{"d":[5,6]},"e":7}""");
+
+        Assert.Equal(expected, Select(o, path));
+
+        // like the other scans, finding nothing is not an error
+        Assert.Equal(expected, Select(o, path, path != "$..[1][0]"));
+    }
+
+    // whether or not there is an array to scan
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("{}")]
+    [InlineData("1")]
+    public void ScanArraySliceWithStepZero(string json)
+    {
+        var exception = Assert.Throws<JsonException>(() => Select(JToken.Parse(json), "$..[::0]"));
+        Assert.Equal("Step cannot be zero.", exception.Message);
+    }
+
+    [Fact]
+    public void ScanArrayIndexerInQuery()
+    {
+        var array = JArray.Parse("""[{"i":0,"a":{"b":[1]}},{"i":1,"a":{"b":[2]}},{"i":2}]""");
+
+        Assert.Equal("[1]", new JArray(array.SelectTokens("$[?(@..[0] == 2)].i")).ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void ReplaceScannedArrayItemsWhileEnumerating()
+    {
+        var array = JArray.Parse("[[1,2],[3]]");
+
+        // the array put in place of a match is not searched
+        foreach (var token in array.SelectTokens("$..[0]"))
+        {
+            token.Replace(new JArray("r"));
+        }
+
+        Assert.Equal("""[["r"],[["r"]]]""", array.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void RemoveScannedArrayItemsWhileEnumerating()
+    {
+        var o = JObject.Parse("""{"a":[1,2,3],"b":[4],"c":[[5],6]}""");
+
+        foreach (var token in o.SelectTokens("$..[*]"))
+        {
+            token.Remove();
+        }
+
+        Assert.Equal("""{"a":[],"b":[],"c":[]}""", o.ToString(Formatting.None));
+    }
+
+    // the part before the comma was dropped, or taken for a part of the slice
+    [Theory]
+    [InlineData("$[0:2,4]", "[1,2,5]")]
+    [InlineData("$[0,2:4]", "[1,3,4]")]
+    [InlineData("$[ 4 , 0 : 2 ]", "[5,1,2]")]
+    [InlineData("$[0:1,3:4]", "[1,4]")]
+    [InlineData("$[::2,1]", "[1,3,5,2]")]
+    [InlineData("$[4,1:3,0]", "[5,2,3,1]")]
+    [InlineData("$[-1:,0]", "[5,1]")]
+    [InlineData("$[0,*]", "[1,1,2,3,4,5]")]
+    [InlineData("$[*,0]", "[1,2,3,4,5,1]")]
+    [InlineData("$..[0:1,4]", "[1,5]")]
+    public void SliceInList(string path, string expected) =>
+        Assert.Equal(expected, Select(JArray.Parse("[1,2,3,4,5]"), path));
+
+    [Fact]
+    public void SliceInListWithError()
+    {
+        var array = JArray.Parse("[1,2,3]");
+
+        Assert.Equal("[1,2,3]", Select(array, "$[0:2,2]", true));
+
+        var exception = Assert.Throws<JsonException>(() => Select(array, "$[0:2,9]", true));
+        Assert.Equal("Index 9 outside the bounds of JArray.", exception.Message);
+
+        exception = Assert.Throws<JsonException>(() => Select(new JObject(), "$[0:2,9]", true));
+        Assert.Equal("Array slice is not valid on JObject.", exception.Message);
+    }
+
+    [Fact]
+    public void RemoveSliceInListWhileEnumerating()
+    {
+        var array = JArray.Parse("[1,2,3,4,5]");
+
+        foreach (var token in array.SelectTokens("$[0:2,3]"))
+        {
+            token.Remove();
+        }
+
+        Assert.Equal("[3,5]", array.ToString(Formatting.None));
+    }
+
+    [Theory]
+    [InlineData("$[1::2147483647]", "[2]")]
+    [InlineData("$[::2147483647]", "[1]")]
+    [InlineData("$[::-2147483648]", "[3]")]
+    [InlineData("$[-2147483648:2147483647]", "[1,2,3]")]
+    public void SliceWithLargeNumbers(string path, string expected) =>
+        Assert.Equal(expected, Select(JArray.Parse("[1,2,3]"), path));
+
+    // text that isn't a number failed the whole query
+    [Theory]
+    [InlineData("$[?(@.a < 10)].i", "[1,3,7]")]
+    [InlineData("$[?(@.a <= 10)].i", "[1,3,7,8]")]
+    [InlineData("$[?(@.a > 10)].i", "[2,4,5,6]")]
+    [InlineData("$[?(@.a >= 10)].i", "[2,4,5,6,8]")]
+    [InlineData("$[?(@.a < 10.0)].i", "[1,3,7]")]
+    [InlineData("$[?(@.a > 10.0)].i", "[2,4,5,6]")]
+    [InlineData("$[?(10 > @.a)].i", "[1,3,7]")]
+    [InlineData("$[?(10 < @.a)].i", "[2,4,5,6]")]
+    public void OrderNumbersAndText(string path, string expected)
+    {
+        var array = JArray.Parse(
+            """
+            [
+              {"i":0,"a":"N/A"},
+              {"i":1,"a":3},
+              {"i":2,"a":30},
+              {"i":3,"a":"9.5"},
+              {"i":4,"a":"10.5"},
+              {"i":5,"a":"99999999999999999999"},
+              {"i":6,"a":"1e300"},
+              {"i":7,"a":"-1"},
+              {"i":8,"a":"10"},
+              {"i":9,"a":""},
+              {"i":10,"a":" "},
+              {"i":11,"a":"NaN"},
+              {"i":12,"a":"10 items"},
+              {"i":13,"a":{}},
+              {"i":14,"a":[1]},
+              {"i":15}
+            ]
+            """);
+
+        Assert.Equal(expected, Select(array, path));
+    }
+
+    [Fact]
+    public void OrderValuesOfEveryType()
+    {
+        var values = EveryTypeOfValue();
+
+        foreach (var left in values)
+        {
+            foreach (var right in values)
+            {
+                foreach (var @operator in new[]
+                         {
+                             "<",
+                             "<=",
+                             ">",
+                             ">=",
+                             "==",
+                             "!=",
+                             "===",
+                             "!=="
+                         })
+                {
+                    var array = new JArray(
+                        new JObject
+                        {
+                            ["l"] = left.DeepClone(),
+                            ["r"] = right.DeepClone()
+                        });
+
+                    // whether it matches depends on the values. It has to be answered without an exception.
+                    var matches = array.SelectTokens($"$[?(@.l {@operator} @.r)]").Count();
+                    Assert.InRange(matches, 0, 1);
+                }
+            }
+        }
+    }
+
+    static List<JValue> EveryTypeOfValue() =>
+    [
+        JValue.CreateNull(),
+        JValue.CreateUndefined(),
+        JValue.CreateString(null),
+        new(""),
+        new("text"),
+        new("5"),
+        new("2000-01-01"),
+        new('b'),
+        new(5),
+        new(5L),
+        new(ulong.MaxValue),
+        new(BigInteger.Parse("99999999999999999999999999999999999")),
+        new(1.5d),
+        new(1.5f),
+        new(1.5m),
+        new(1e300),
+        new(double.NaN),
+        new(double.PositiveInfinity),
+        new(double.NegativeInfinity),
+        new(true),
+        new(new DateTime(2000, 1, 1)),
+        new(new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+        new(TimeSpan.FromHours(1)),
+        new(new Uri("http://localhost")),
+        new(new Guid("5640b2a2-3c4c-4f8c-8c4f-3a5a1b0f5b8d")),
+        new((object) "ab"u8.ToArray()),
+        new JRaw("[1]")
+    ];
+
+    [Fact]
+    public void OrderDateAndText()
+    {
+        var array = new JArray(
+            new JObject
+            {
+                ["i"] = 0,
+                ["date"] = new DateTime(2000, 1, 1),
+                ["text"] = "2001-01-01"
+            },
+            new JObject
+            {
+                ["i"] = 1,
+                ["date"] = new DateTime(2000, 1, 1),
+                ["text"] = "soon"
+            });
+
+        Assert.Equal("[0]", Select(array, "$[?(@.date < @.text)].i"));
+        Assert.Equal("[0]", Select(array, "$[?(@.text > @.date)].i"));
+        Assert.Equal("[]", Select(array, "$[?(@.text < @.date)].i"));
+    }
+
+    // a double can be outside the range of a decimal
+    [Fact]
+    public void CompareDecimalAndLargeDouble()
+    {
+        var array = new JArray(
+            new JObject
+            {
+                ["i"] = 0,
+                ["a"] = 1.5m
+            },
+            new JObject
+            {
+                ["i"] = 1,
+                ["a"] = ulong.MaxValue
+            });
+
+        Assert.Equal("[0,1]", Select(array, "$[?(@.a < 1e300)].i"));
+        Assert.Equal("[]", Select(array, "$[?(@.a < -1e300)].i"));
+        Assert.Equal("[]", Select(array, "$[?(@.a == 1e300)].i"));
+    }
+
+    // assigning a null string makes a value of type string that has no text
+    [Fact]
+    public void NullStringInFilter()
+    {
+        var array = new JArray(
+            new JObject
+            {
+                ["i"] = 0,
+                ["n"] = (string) null,
+                ["v"] = 1
+            },
+            new JObject
+            {
+                ["i"] = 1,
+                ["n"] = "abc",
+                ["v"] = "abc"
+            },
+            new JObject
+            {
+                ["i"] = 2,
+                ["n"] = new JValue('b'),
+                ["v"] = new Uri("http://localhost")
+            });
+
+        Assert.Equal("[1]", Select(array, "$[?(@.v == @.n)].i"));
+        Assert.Equal("[1]", Select(array, "$[?(@.n == @.v)].i"));
+        Assert.Equal("[0,2]", Select(array, "$[?(@.v != @.n)].i"));
+        Assert.Equal("[1,2]", Select(array, "$[?(@.n =~ /b/)].i"));
+        Assert.Equal("[2]", Select(array, "$[?(@.n == 'b')].i"));
+    }
+
+    static string Select(JToken token, string path, bool errorWhenNoMatch = false) =>
+        new JArray(token.SelectTokens(path, errorWhenNoMatch)).ToString(Formatting.None);
 }

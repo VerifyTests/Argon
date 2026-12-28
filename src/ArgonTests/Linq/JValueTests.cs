@@ -736,6 +736,75 @@ public class JValueTests : TestFixtureBase
     }
 
     [Fact]
+    public void CompareTo_TextAndDate()
+    {
+        var date = new JValue(new DateTime(2000, 1, 1));
+        var offset = new JValue(new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var before = new JValue("1990-01-01");
+        var after = new JValue("2010-01-01");
+
+        Assert.Equal(0, new JValue("2000-01-01").CompareTo(date));
+
+        // text on the left threw an InvalidCastException
+        foreach (var value in new[]
+                 {
+                     date,
+                     offset
+                 })
+        {
+            Assert.Equal(1, value.CompareTo(before));
+            Assert.Equal(-1, before.CompareTo(value));
+            Assert.Equal(-1, value.CompareTo(after));
+            Assert.Equal(1, after.CompareTo(value));
+        }
+    }
+
+    [Fact]
+    public void CompareTo_DateTimeOffsetAndEndsOfDateTime()
+    {
+        var offset = new JValue(new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(1, offset.CompareTo(new JValue(DateTime.MinValue)));
+        Assert.Equal(-1, offset.CompareTo(new JValue(DateTime.MaxValue)));
+    }
+
+    // a double can be outside the range of a decimal, and can have no BigInteger value
+    [Fact]
+    public void CompareTo_NumbersAndLargeDouble()
+    {
+        JValue[] numbers =
+        [
+            new(1.5m),
+            new(ulong.MaxValue),
+            new(decimal.MaxValue),
+            new(BigInteger.Parse("99999999999999999999999999999999999")),
+            new(5)
+        ];
+
+        foreach (var number in numbers)
+        {
+            foreach (var large in new[]
+                     {
+                         1e300,
+                         double.PositiveInfinity
+                     })
+            {
+                Assert.Equal(-1, Math.Sign(number.CompareTo(new JValue(large))));
+                Assert.Equal(1, Math.Sign(new JValue(large).CompareTo(number)));
+                Assert.Equal(1, Math.Sign(number.CompareTo(new JValue(-large))));
+                Assert.Equal(-1, Math.Sign(new JValue(-large).CompareTo(number)));
+            }
+
+            // the order of double.CompareTo
+            Assert.Equal(1, Math.Sign(number.CompareTo(new JValue(double.NaN))));
+            Assert.Equal(-1, Math.Sign(new JValue(double.NaN).CompareTo(number)));
+        }
+
+        Assert.False(JToken.DeepEquals(new JValue(1.5m), new JValue(1e300)));
+        Assert.True(JToken.DeepEquals(new JValue(1.5m), new JValue(1.5d)));
+    }
+
+    [Fact]
     public void CompareTo_MismatchedTypes()
     {
         var v1 = new JValue(1);

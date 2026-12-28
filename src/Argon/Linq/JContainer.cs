@@ -447,8 +447,45 @@ public abstract class JContainer :
     /// </summary>
     public void ReplaceAll(object content)
     {
+        // read before the items are removed, since the content can come from this container
+        var newContent = ReadContent(content);
         ClearItems();
-        Add(content);
+        Add(newContent);
+    }
+
+    object? ReadContent(object? content)
+    {
+        if (IsMultiContent(content))
+        {
+            var items = new List<object?>();
+            foreach (var item in (IEnumerable) content)
+            {
+                items.Add(ReadContent(item));
+            }
+
+            return items;
+        }
+
+        if (content is JContainer container &&
+            IsSelfOrAncestor(container))
+        {
+            return container.CloneToken();
+        }
+
+        return content;
+    }
+
+    bool IsSelfOrAncestor(JContainer container)
+    {
+        for (var current = this; current != null; current = current.Parent)
+        {
+            if (current == container)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

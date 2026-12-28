@@ -826,4 +826,75 @@ public class JPathParseTests : TestFixtureBase
     [Fact]
     public void RegexOperatorWithoutSlashesThrowsAtParseTime() =>
         Assert.Throws<JsonException>(() => new JPath("$[?(@.name =~ 'abc')]"));
+
+    [Theory]
+    [InlineData("$[?( ", "Path ended with open query.")]
+    [InlineData("$[?(@.a <= ", "Path ended with open query.")]
+    [InlineData("$[?(@.a == 1 && ", "Path ended with open query.")]
+    [InlineData("$[?(@.a == 1 || ", "Path ended with open query.")]
+    [InlineData("$[*", "Path ended with open indexer.")]
+    [InlineData("$[* ", "Path ended with open indexer.")]
+    [InlineData("$[1, ", "Path ended with open indexer.")]
+    [InlineData("$[1: ", "Path ended with open indexer.")]
+    [InlineData("$[-]", "Invalid array index: -")]
+    [InlineData("$[1-2]", "Invalid array index: 1-2")]
+    [InlineData("$[--1]", "Invalid array index: --1")]
+    [InlineData("$[0,-]", "Invalid array index: -")]
+    [InlineData("$[0:-]", "Invalid array index: -")]
+    [InlineData("$[99999999999]", "Invalid array index: 99999999999")]
+    [InlineData("$[1::99999999999]", "Invalid array index: 99999999999")]
+    [InlineData("$[1,]", "Array index expected.")]
+    [InlineData("$[,1]", "Array index expected.")]
+    [InlineData("$[1 2]", "Unexpected character while parsing path indexer: 2")]
+    [InlineData("$[a]", "Unexpected character while parsing path indexer: a")]
+    [InlineData("$[1*]", "Unexpected character while parsing path indexer: *")]
+    [InlineData("$[1:*]", "Unexpected character while parsing path indexer: *")]
+    [InlineData("$[*1]", "Unexpected character while parsing path indexer: 1")]
+    [InlineData("$[1:2:3:4]", "Unexpected character while parsing path indexer: :")]
+    public void MalformedPath(string path, string message)
+    {
+        var exception = Assert.Throws<JsonException>(() => new JPath(path));
+        Assert.Equal(message, exception.Message);
+    }
+
+    [Fact]
+    public void TruncatedPath()
+    {
+        const string path = "$.a..['b' , 'c'][ 0 : 1 , 2 ][ * ][ ?( @.d == 'e' && $.f <= -1.5 || @.g =~ /h/i ) ]..[ 3 ]";
+        var complete = new JPath(path);
+        Assert.Equal(6, complete.Filters.Count);
+
+        // every shortened path either is a path too, or fails with a JsonException
+        for (var length = 0; length < path.Length; length++)
+        {
+            try
+            {
+                _ = new JPath(path[..length]);
+            }
+            catch (JsonException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public void SliceInList()
+    {
+        var path = new JPath("[0:2, 4]");
+        var filter = Assert.IsType<ArrayUnionFilter>(Assert.Single(path.Filters));
+        Assert.Equal(2, filter.Filters.Count);
+        var slice = Assert.IsType<ArraySliceFilter>(filter.Filters[0]);
+        Assert.Equal(0, slice.Start);
+        Assert.Equal(2, slice.End);
+        Assert.Null(slice.Step);
+        Assert.Equal(4, Assert.IsType<ArrayIndexFilter>(filter.Filters[1]).Index);
+    }
+
+    [Fact]
+    public void ScanArrayIndexer()
+    {
+        var path = new JPath("$..[1]");
+        var filter = Assert.IsType<ArrayScanFilter>(Assert.Single(path.Filters));
+        Assert.Equal(1, Assert.IsType<ArrayIndexFilter>(filter.Filter).Index);
+    }
 }

@@ -165,6 +165,17 @@ public class JValue :
 
     static int CompareBigInteger(BigInteger i1, object i2)
     {
+        // infinity and NaN have no BigInteger value, and compare the same way with every integer
+        if (i2 is double or float)
+        {
+            var number = Convert.ToDouble(i2, InvariantCulture);
+            if (double.IsNaN(number) ||
+                double.IsInfinity(number))
+            {
+                return 0d.CompareTo(number);
+            }
+        }
+
         var result = i1.CompareTo(ConvertUtils.ToBigInteger(i2));
 
         if (result != 0)
@@ -224,7 +235,7 @@ public class JValue :
 
                 if (objA is ulong || objB is ulong || objA is decimal || objB is decimal)
                 {
-                    return Convert.ToDecimal(objA, InvariantCulture).CompareTo(Convert.ToDecimal(objB, InvariantCulture));
+                    return CompareDecimal(objA, objB);
                 }
 
                 if (objA is float || objB is float || objA is double || objB is double)
@@ -248,7 +259,7 @@ public class JValue :
 
                 if (objA is ulong || objB is ulong || objA is decimal || objB is decimal)
                 {
-                    return Convert.ToDecimal(objA, InvariantCulture).CompareTo(Convert.ToDecimal(objB, InvariantCulture));
+                    return CompareDecimal(objA, objB);
                 }
 
                 return CompareFloat(objA, objB);
@@ -266,31 +277,13 @@ public class JValue :
 
                 return b1.CompareTo(b2);
             case JTokenType.Date:
-                if (objA is DateTime dateA)
+                // the type is that of the other value when the first one is text
+                if (objA is string)
                 {
-                    DateTime dateB;
-
-                    if (objB is DateTimeOffset offsetB)
-                    {
-                        dateB = offsetB.DateTime;
-                    }
-                    else
-                    {
-                        dateB = Convert.ToDateTime(objB, InvariantCulture);
-                    }
-
-                    return dateA.CompareTo(dateB);
+                    return -CompareDate(objB, objA);
                 }
-                else
-                {
-                    var offsetA = (DateTimeOffset) objA;
-                    if (objB is not DateTimeOffset offsetB)
-                    {
-                        offsetB = new(Convert.ToDateTime(objB, InvariantCulture));
-                    }
 
-                    return offsetA.CompareTo(offsetB);
-                }
+                return CompareDate(objA, objB);
             case JTokenType.Bytes:
                 if (objB is not byte[] bytesB)
                 {
@@ -331,6 +324,51 @@ public class JValue :
             default:
                 throw MiscellaneousUtils.CreateArgumentOutOfRangeException(nameof(valueType), valueType, $"Unexpected value type: {valueType}");
         }
+    }
+
+    static int CompareDecimal(object objA, object objB)
+    {
+        if (IsOutsideDecimal(objA) ||
+            IsOutsideDecimal(objB))
+        {
+            return CompareFloat(objA, objB);
+        }
+
+        return Convert.ToDecimal(objA, InvariantCulture).CompareTo(Convert.ToDecimal(objB, InvariantCulture));
+    }
+
+    // the range of a double is larger than that of a decimal, and it can be infinity or NaN
+    static bool IsOutsideDecimal(object value) =>
+        value is double or float &&
+        !(Math.Abs(Convert.ToDouble(value, InvariantCulture)) < (double) decimal.MaxValue);
+
+    static int CompareDate(object objA, object? objB)
+    {
+        if (objA is DateTime dateA)
+        {
+            DateTime dateB;
+
+            if (objB is DateTimeOffset offsetB)
+            {
+                dateB = offsetB.DateTime;
+            }
+            else
+            {
+                dateB = Convert.ToDateTime(objB, InvariantCulture);
+            }
+
+            return dateA.CompareTo(dateB);
+        }
+
+        var offsetA = (DateTimeOffset) objA;
+        if (objB is DateTimeOffset otherOffset)
+        {
+            return offsetA.CompareTo(otherOffset);
+        }
+
+        // not converted to a DateTimeOffset, which can't hold the first or last hours of a DateTime
+        var date = Convert.ToDateTime(objB, InvariantCulture);
+        return offsetA.UtcDateTime.CompareTo(date.ToUniversalTime());
     }
 
     static int CompareFloat(object objA, object objB)

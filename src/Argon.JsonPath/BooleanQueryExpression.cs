@@ -119,6 +119,7 @@ class BooleanQueryExpression(QueryOperator @operator, object left, object? right
         if (leftResult is JValue leftValue &&
             rightResult is JValue rightValue)
         {
+            int comparison;
             switch (Operator)
             {
                 case QueryOperator.RegexEquals:
@@ -157,28 +158,32 @@ class BooleanQueryExpression(QueryOperator @operator, object left, object? right
 
                     break;
                 case QueryOperator.GreaterThan:
-                    if (leftValue.CompareTo(rightValue) > 0)
+                    if (QueryValueComparer.TryCompare(leftValue, rightValue, out comparison) &&
+                        comparison > 0)
                     {
                         return true;
                     }
 
                     break;
                 case QueryOperator.GreaterThanOrEquals:
-                    if (leftValue.CompareTo(rightValue) >= 0)
+                    if (QueryValueComparer.TryCompare(leftValue, rightValue, out comparison) &&
+                        comparison >= 0)
                     {
                         return true;
                     }
 
                     break;
                 case QueryOperator.LessThan:
-                    if (leftValue.CompareTo(rightValue) < 0)
+                    if (QueryValueComparer.TryCompare(leftValue, rightValue, out comparison) &&
+                        comparison < 0)
                     {
                         return true;
                     }
 
                     break;
                 case QueryOperator.LessThanOrEquals:
-                    if (leftValue.CompareTo(rightValue) <= 0)
+                    if (QueryValueComparer.TryCompare(leftValue, rightValue, out comparison) &&
+                        comparison <= 0)
                     {
                         return true;
                     }
@@ -205,7 +210,9 @@ class BooleanQueryExpression(QueryOperator @operator, object left, object? right
 
     bool RegexEquals(JValue input, JsonSelectSettings settings)
     {
-        if (input.Type != JTokenType.String)
+        // a string token can hold null or a char
+        if (input.Type != JTokenType.String ||
+            input.Value == null)
         {
             return false;
         }
@@ -221,7 +228,7 @@ class BooleanQueryExpression(QueryOperator @operator, object left, object? right
             cachedRegex = cached;
         }
 
-        return cached.Regex.IsMatch((string) input.GetValue());
+        return cached.Regex.IsMatch(Convert.ToString(input.Value, InvariantCulture)!);
     }
 
     static bool EqualsWithStringCoercion(JValue value, JValue queryValue)
@@ -239,12 +246,14 @@ class BooleanQueryExpression(QueryOperator @operator, object left, object? right
             return JValue.Compare(value.Type, value.Value, queryValue.Value) == 0;
         }
 
-        if (queryValue.Type != JTokenType.String)
+        // a string token can hold null or a char
+        if (queryValue.Type != JTokenType.String ||
+            queryValue.Value == null)
         {
             return false;
         }
 
-        var queryValueString = (string) queryValue.GetValue();
+        var queryValueString = Convert.ToString(queryValue.Value, InvariantCulture);
 
         string currentValueString;
 
