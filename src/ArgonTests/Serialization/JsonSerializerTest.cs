@@ -3404,6 +3404,37 @@ public class JsonSerializerTest : TestFixtureBase
         Assert.Equal("""{"key1":"value","toReplace":"10","key2":"value"}""", json);
     }
 
+    // a replacement key was written without escaping
+    [Fact]
+    public void ReplaceDictionaryKeyIsEscaped()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            ContractResolver = new ReplaceKeyContractResolver()
+        };
+        var json = JsonConvert.SerializeObject(
+            new Dictionary<string, int>
+            {
+                {
+                    "key", 1
+                }
+            },
+            settings);
+
+        Assert.Equal("""{"a\"b\n":1}""", json);
+        Assert.Equal(1, (int) JObject.Parse(json)["a\"b\n"]);
+    }
+
+    class ReplaceKeyContractResolver : DefaultContractResolver
+    {
+        protected override JsonDictionaryContract CreateDictionaryContract(Type type)
+        {
+            var contract = base.CreateDictionaryContract(type);
+            contract.InterceptSerializeItem = (_, _, _) => KeyValueInterceptResult.ReplaceKey("a\"b\n");
+            return contract;
+        }
+    }
+
     class ReplaceDictionaryContractResolver : DefaultContractResolver
     {
         protected override JsonDictionaryContract CreateDictionaryContract(Type type)

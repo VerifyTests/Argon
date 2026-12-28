@@ -726,4 +726,71 @@ public class DataTableConverterTests : TestFixtureBase
         public void OnDeserializeError(object originalObject, string path, object member, Exception exception, Action markAsHandled) =>
             markAsHandled();
     }
+
+    // a null in an array column read on through the following rows until it found an array end
+    [Fact]
+    public void DeserializeNullInArrayColumn()
+    {
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+
+        var table = JsonConvert.DeserializeObject<DataTable>(
+            """[{"a":["x"],"b":1},{"a":null,"b":2},{"a":["y"],"b":3}]""",
+            settings);
+
+        Assert.Equal(3, table.Rows.Count);
+        Assert.Equal(new[]
+        {
+            "x"
+        }, table.Rows[0]["a"]);
+        Assert.Equal(DBNull.Value, table.Rows[1]["a"]);
+        Assert.Equal(new[]
+        {
+            "y"
+        }, table.Rows[2]["a"]);
+        Assert.Equal(new object[]
+        {
+            1L,
+            2L,
+            3L
+        }, table.Rows.Cast<DataRow>().Select(_ => _["b"]));
+    }
+
+    [Fact]
+    public void DeserializeNullInNestedTableColumn()
+    {
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+
+        var table = JsonConvert.DeserializeObject<DataTable>(
+            """[{"a":[{"c":1}],"b":1},{"a":null,"b":2},{"a":[{"c":3}],"b":3}]""",
+            settings);
+
+        Assert.Equal(3, table.Rows.Count);
+        Assert.Equal(1L, ((DataTable) table.Rows[0]["a"]).Rows[0]["c"]);
+        Assert.Equal(DBNull.Value, table.Rows[1]["a"]);
+        Assert.Equal(3L, ((DataTable) table.Rows[2]["a"]).Rows[0]["c"]);
+        Assert.Equal(2L, table.Rows[1]["b"]);
+    }
+
+    // a null first element is part of the array, not a null value for the column
+    [Fact]
+    public void DeserializeArrayStartingWithNull()
+    {
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+
+        var table = JsonConvert.DeserializeObject<DataTable>("""[{"a":[null,"x"]},{"a":["y"]}]""", settings);
+
+        Assert.Equal(2, table.Rows.Count);
+        Assert.Equal(new[]
+        {
+            null,
+            "x"
+        }, table.Rows[0]["a"]);
+        Assert.Equal(new[]
+        {
+            "y"
+        }, table.Rows[1]["a"]);
+    }
 }

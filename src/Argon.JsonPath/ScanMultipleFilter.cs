@@ -7,19 +7,15 @@ class ScanMultipleFilter(List<string> names) :
     {
         foreach (var c in current)
         {
-            var value = c;
-
-            while (true)
+            if (c is not JContainer container)
             {
-                var container = value as JContainer;
+                continue;
+            }
 
-                value = GetNextScanValue(c, container, value);
-                if (value == null)
-                {
-                    break;
-                }
-
-                if (value is JProperty property)
+            var walker = new DescendantWalker(container);
+            while (walker.MoveNext())
+            {
+                if (walker.Current is JProperty property)
                 {
                     foreach (var name in names)
                     {

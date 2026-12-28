@@ -23,6 +23,9 @@ public class JsonProperty(
     // use to cache contract during deserialization
     internal JsonContract? PropertyContract { get; set; }
 
+    // for a constructor parameter, the member with the same underlying name
+    internal JsonProperty? ParameterMember { get; set; }
+
     /// <summary>
     /// Gets or sets the name of the property.
     /// </summary>

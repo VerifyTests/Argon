@@ -3572,4 +3572,36 @@ public class XmlNodeConverterTest : TestFixtureBase
         var xDocument = JsonXmlConvert.DeserializeXNode(json, "root", true);
         Assert.Equal(json, JsonXmlConvert.SerializeXNode(xDocument, Formatting.None, true));
     }
+
+    // the declaration, document type and processing instructions were written as properties with
+    // no object around them
+    [Theory]
+    [InlineData("<?xml version='1.0' encoding='utf-8'?><root><a>1</a></root>")]
+    [InlineData("<!DOCTYPE root><root><a>1</a></root>")]
+    [InlineData("<?target data?><root><a>1</a></root>")]
+    [InlineData("<?target one?><?target two?><root><a>1</a></root><?after data?>")]
+    [InlineData("<?xml version='1.0'?>\n<!--comment-->\n<root><a>1</a></root>")]
+    public void OmitRootObjectWritesOnlyTheRootElement(string xml)
+    {
+        const string expected = """{"a":"1"}""";
+
+        var document = new XmlDocument
+        {
+            PreserveWhitespace = true
+        };
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document, Formatting.None, true));
+
+        var xDocument = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(xDocument, Formatting.None, true));
+    }
+
+    [Fact]
+    public void OmitRootObjectKeepsRootArrayAttributeAndComments()
+    {
+        var document = new XmlDocument();
+        document.LoadXml("<?xml version='1.0'?><!--a--><!--b--><root json:Array='true' xmlns:json='http://james.newtonking.com/projects/json'><a>1</a></root>");
+
+        Assert.Equal("""/*a*//*b*/[{"a":"1"}]""", JsonXmlConvert.SerializeXmlNode(document, Formatting.None, true));
+    }
 }

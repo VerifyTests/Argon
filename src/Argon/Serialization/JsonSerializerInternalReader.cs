@@ -1853,6 +1853,13 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
             {
                 constructorProperty = contract.CreatorParameters.ForgivingCaseSensitiveFind(context.Property.UnderlyingName!) ??
                                       contract.CreatorParameters.ForgivingCaseSensitiveFind(context.Property.PropertyName!);
+
+                // a member that is missing from the JSON has no value to supply
+                if (constructorProperty == null &&
+                    context.Presence != PropertyPresence.None)
+                {
+                    constructorProperty = contract.GetParameterForMember(context.Property);
+                }
             }
 
             if (constructorProperty is {Ignored: false})

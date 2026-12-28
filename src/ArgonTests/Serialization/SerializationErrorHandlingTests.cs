@@ -1201,4 +1201,87 @@ public class SerializationErrorHandlingTests : TestFixtureBase
         public void OnDeserializeError(object originalObject, string path, object member, Exception exception, Action markAsHandled) =>
             markAsHandled();
     }
+
+    // handling the error closed every open container, including the ones the converter had
+    // written, so the result was invalid JSON
+    [Fact]
+    public void HandledErrorInNestedSerializeKeepsContainersOpenedByConverter()
+    {
+        var json = JsonConvert.SerializeObject(
+            new NestedSerializeOuter(),
+            new JsonSerializerSettings
+            {
+                SerializeError = (_, _, _, _, _, markAsHandled) => markAsHandled()
+            });
+
+        Assert.Equal("""{"Before":1,"Nested":{"inner":null,"ok":1},"After":2}""", json);
+    }
+
+    [Fact]
+    public void HandledErrorInSerializeKeepsContainersOpenedByCaller()
+    {
+        var serializer = new JsonSerializer
+        {
+            SerializeError = (_, _, _, _, _, markAsHandled) => markAsHandled()
+        };
+        var stringWriter = new StringWriter();
+        using (var writer = new JsonTextWriter(stringWriter))
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("items");
+            writer.WriteStartArray();
+            serializer.Serialize(writer, new ThrowingConverterObject());
+            writer.WriteValue(1);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        Assert.Equal("""{"items":[1]}""", stringWriter.ToString());
+    }
+
+    public class NestedSerializeOuter
+    {
+        public int Before { get; } = 1;
+
+        [JsonConverter(typeof(NestedSerializeConverter))]
+        public object Nested { get; } = new();
+
+        public int After { get; } = 2;
+    }
+
+    public class NestedSerializeConverter :
+        JsonConverter
+    {
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("inner");
+            serializer.Serialize(writer, new ThrowingConverterObject());
+            writer.WritePropertyName("ok");
+            writer.WriteValue(1);
+            writer.WriteEndObject();
+        }
+
+        public override object ReadJson(JsonReader reader, Type type, object existingValue, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+
+        public override bool CanConvert(Type type) =>
+            true;
+    }
+
+    [JsonConverter(typeof(ThrowingConverter))]
+    public class ThrowingConverterObject;
+
+    public class ThrowingConverter :
+        JsonConverter
+    {
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer) =>
+            throw new InvalidOperationException("Not writable");
+
+        public override object ReadJson(JsonReader reader, Type type, object existingValue, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+
+        public override bool CanConvert(Type type) =>
+            true;
+    }
 }

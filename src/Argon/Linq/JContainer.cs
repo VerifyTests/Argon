@@ -131,31 +131,11 @@ public abstract class JContainer :
             yield return this;
         }
 
-        // pre-order pointer walk over the sibling/parent links: a single iterator for
-        // the whole traversal instead of nested iterators per container depth
-        var current = First;
-        while (current != null)
+        // a single iterator for the whole traversal instead of nested iterators per container depth
+        var walker = new DescendantWalker(this);
+        while (walker.MoveNext())
         {
-            yield return current;
-
-            if (current is JContainer {HasValues: true} container)
-            {
-                current = container.First;
-                continue;
-            }
-
-            // climb out of finished containers
-            while (current != null && current != this && current == current.Parent!.Last)
-            {
-                current = current.Parent;
-            }
-
-            if (current == null || current == this)
-            {
-                yield break;
-            }
-
-            current = current.Next;
+            yield return walker.Current!;
         }
     }
 

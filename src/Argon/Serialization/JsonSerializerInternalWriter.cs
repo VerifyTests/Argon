@@ -54,6 +54,9 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         rootType = type;
         rootLevel = serializeStack.Count + 1;
 
+        // a converter, or the caller, may already have opened containers that are theirs to close
+        var initialDepth = jsonWriter.Top;
+
         var contract = GetContractSafe(value);
 
         try
@@ -71,7 +74,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         {
             if (IsSerializeErrorHandled(null, null, jsonWriter.Path, exception))
             {
-                HandleError(jsonWriter, 0);
+                HandleError(jsonWriter, initialDepth);
             }
             else
             {
@@ -1136,10 +1139,11 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         }
 
         string propertyName;
-        var escape = false;
+        bool escape;
         if (interceptResult.ShouldReplaceKey)
         {
             propertyName = interceptResult.ReplacementKey;
+            escape = true;
         }
         else
         {

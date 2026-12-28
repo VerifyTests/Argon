@@ -47,7 +47,19 @@ class ArraySliceFilter :
                 {
                     for (var i = startIndex; IsValid(i, stopIndex, positiveStep); i += stepCount)
                     {
-                        yield return a[i];
+                        var count = a.Count;
+                        var match = a[i];
+
+                        yield return match;
+
+                        // the match was removed, which moves the tokens after it back by one
+                        if (positiveStep &&
+                            match.Parent != a &&
+                            a.Count < count)
+                        {
+                            i--;
+                            stopIndex--;
+                        }
                     }
                 }
                 else
