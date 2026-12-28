@@ -2,6 +2,7 @@
 // Use of this source code is governed by The MIT License,
 // as found in the license.md file.
 
+using Formatting = Argon.Formatting;
 using TestCaseSource = Xunit.MemberDataAttribute;
 // ReSharper disable PossibleMultipleEnumeration
 // ReSharper disable UnusedVariable
@@ -1643,5 +1644,75 @@ public class JPathExecuteTests : TestFixtureBase
         yield return ["1", "null", false];
         yield return ["null", "null", true];
         yield return ["null", "'null'", false];
+    }
+
+    // removing or replacing a match while enumerating skipped the ones after it
+    [Theory]
+    [InlineData("$[*]", "[]")]
+    [InlineData("$[?(@.a==1)]", "[]")]
+    [InlineData("$..[?(@.a==1)]", "[]")]
+    [InlineData("$[0:3]", """[{"a":1,"i":3}]""")]
+    [InlineData("$[::2]", """[{"a":1,"i":1},{"a":1,"i":3}]""")]
+    [InlineData("$[3:0:-1]", """[{"a":1,"i":0}]""")]
+    [InlineData("$[0,1]", """[{"a":1,"i":2},{"a":1,"i":3}]""")]
+    [InlineData("$[2,0]", """[{"a":1,"i":1},{"a":1,"i":3}]""")]
+    public void RemoveMatchesWhileEnumerating(string path, string expected)
+    {
+        var array = JArray.Parse("""[{"a":1,"i":0},{"a":1,"i":1},{"a":1,"i":2},{"a":1,"i":3}]""");
+
+        foreach (var token in array.SelectTokens(path))
+        {
+            token.Remove();
+        }
+
+        Assert.Equal(expected, array.ToString(Formatting.None));
+    }
+
+    [Theory]
+    [InlineData("$[*]", """["r","r","r"]""")]
+    [InlineData("$[?(@.a==1)]", """["r","r","r"]""")]
+    [InlineData("$..[?(@.a==1)]", """["r","r","r"]""")]
+    [InlineData("$..a", """[{"a":"r"},{"a":"r"},{"a":"r"}]""")]
+    [InlineData("$..['a','b']", """[{"a":"r"},{"a":"r"},{"a":"r"}]""")]
+    [InlineData("$[0:2]", """["r","r",{"a":1}]""")]
+    [InlineData("$[2,0]", """["r",{"a":1},"r"]""")]
+    public void ReplaceMatchesWhileEnumerating(string path, string expected)
+    {
+        var array = JArray.Parse("""[{"a":1},{"a":1},{"a":1}]""");
+
+        foreach (var token in array.SelectTokens(path))
+        {
+            token.Replace("r");
+        }
+
+        Assert.Equal(expected, array.ToString(Formatting.None));
+    }
+
+    [Theory]
+    [InlineData("$..a", """{"x":{"k":0},"y":{},"z":[{}]}""")]
+    [InlineData("$..['a','k']", """{"x":{},"y":{},"z":[{}]}""")]
+    public void RemovePropertiesWhileEnumerating(string path, string expected)
+    {
+        var o = JObject.Parse("""{"x":{"a":1,"k":0},"y":{"a":{"a":2}},"z":[{"a":3}]}""");
+
+        foreach (var token in o.SelectTokens(path))
+        {
+            token.Parent!.Remove();
+        }
+
+        Assert.Equal(expected, o.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void MultipleIndexesStillReturnMatchesBeforeAMissingOneErrors()
+    {
+        var array = JArray.Parse("[1,2]");
+
+        using var tokens = array.SelectTokens("$[1,5]", errorWhenNoMatch: true).GetEnumerator();
+
+        Assert.True(tokens.MoveNext());
+        Assert.Equal(2, (int) tokens.Current);
+        var exception = Assert.Throws<JsonException>(() => tokens.MoveNext());
+        Assert.Equal("Index 5 outside the bounds of JArray.", exception.Message);
     }
 }

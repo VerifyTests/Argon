@@ -29,6 +29,171 @@ public class ConstructorHandlingTests : TestFixtureBase
         public int Value { get; }
     }
 
+    // constructor parameters were matched to members by serialized name only, so a naming
+    // strategy or an explicit name left the members of an immutable struct at their defaults
+    [Fact]
+    public void ImmutableStructRoundTripsWithNamingStrategy()
+    {
+        NamingStrategy[] strategies =
+        [
+            new SnakeCaseNamingStrategy(),
+            new KebabCaseNamingStrategy(),
+            new CamelCaseNamingStrategy()
+        ];
+        foreach (var strategy in strategies)
+        {
+            var settings = SettingsFor(strategy);
+
+            var json = JsonConvert.SerializeObject(new ImmutablePoint(1, 2), settings);
+            var result = JsonConvert.DeserializeObject<ImmutablePoint>(json, settings);
+
+            Assert.Equal(1, result.PosX);
+            Assert.Equal(2, result.PosY);
+        }
+    }
+
+    [Fact]
+    public void RenamedMembersRoundTripThroughConstructor()
+    {
+        NamingStrategy[] strategies =
+        [
+            new DefaultNamingStrategy(),
+            new SnakeCaseNamingStrategy()
+        ];
+        foreach (var strategy in strategies)
+        {
+            var settings = SettingsFor(strategy);
+
+            var structResult = JsonConvert.DeserializeObject<RenamedImmutablePoint>(
+                JsonConvert.SerializeObject(new RenamedImmutablePoint(1, 2), settings),
+                settings);
+            Assert.Equal(1, structResult.PosX);
+            Assert.Equal(2, structResult.PosY);
+
+            var classResult = JsonConvert.DeserializeObject<RenamedImmutableClass>(
+                JsonConvert.SerializeObject(new RenamedImmutableClass(1, 2), settings),
+                settings);
+            Assert.Equal(1, classResult.PosX);
+            Assert.Equal(2, classResult.PosY);
+        }
+    }
+
+    // JSON that uses the parameter's own name for a renamed member has always been read
+    [Fact]
+    public void RenamedMemberIsStillReadByParameterName()
+    {
+        var result = JsonConvert.DeserializeObject<RenamedImmutableClass>("""{"posX":1,"posY":2}""");
+
+        Assert.Equal(1, result.PosX);
+        Assert.Equal(2, result.PosY);
+    }
+
+    // an explicitly named parameter is separate from a member that shares its underlying name
+    [Fact]
+    public void ExplicitlyNamedParameterIsNotMatchedByUnderlyingName()
+    {
+        var result = JsonConvert.DeserializeObject<ExplicitParameterName>("""{"source":5,"Value":1}""");
+
+        Assert.Equal(5, result.FromParameter);
+        Assert.Equal(1, result.Value);
+    }
+
+    [Fact]
+    public void ConstructorParameterInheritsMemberSettingsWithNamingStrategy()
+    {
+        var settings = SettingsFor(new SnakeCaseNamingStrategy());
+
+        var json = JsonConvert.SerializeObject(new HexRecord(255), settings);
+        Assert.Equal("""{"foo_bar":"0xff"}""", json);
+
+        Assert.Equal(255, JsonConvert.DeserializeObject<HexRecord>(json, settings).FooBar);
+    }
+
+    [Fact]
+    public void RenamedMemberWithConverterRoundTripsThroughConstructor()
+    {
+        var settings = SettingsFor(new SnakeCaseNamingStrategy());
+
+        var json = JsonConvert.SerializeObject(new RenamedHexRecord(255), settings);
+        Assert.Equal("""{"hex":"0xff"}""", json);
+
+        Assert.Equal(255, JsonConvert.DeserializeObject<RenamedHexRecord>(json, settings).FooBar);
+    }
+
+    // the renamed member is missing here, which must not clear the value read for the parameter
+    [Fact]
+    public void ParameterNameIsReadWhenTheRenamedMemberIsMissing()
+    {
+        var settings = SettingsFor(new SnakeCaseNamingStrategy());
+        settings.DefaultValueHandling = DefaultValueHandling.Populate;
+
+        var result = JsonConvert.DeserializeObject<RenamedImmutableClass>("""{"pos_x":1,"pos_y":2}""", settings);
+
+        Assert.Equal(1, result.PosX);
+        Assert.Equal(2, result.PosY);
+    }
+
+    static JsonSerializerSettings SettingsFor(NamingStrategy strategy) =>
+        new()
+        {
+            ContractResolver = new DefaultContractResolver
+            {
+                NamingStrategy = strategy
+            }
+        };
+
+    public readonly struct ImmutablePoint(int posX, int posY)
+    {
+        public int PosX { get; } = posX;
+
+        public int PosY { get; } = posY;
+    }
+
+    public readonly struct RenamedImmutablePoint(int posX, int posY)
+    {
+        [JsonProperty("a")]
+        public int PosX { get; } = posX;
+
+        public int PosY { get; } = posY;
+    }
+
+    public class RenamedImmutableClass(int posX, int posY)
+    {
+        [JsonProperty("a")]
+        public int PosX { get; } = posX;
+
+        public int PosY { get; } = posY;
+    }
+
+    public class ExplicitParameterName([JsonProperty("source")] int value)
+    {
+        [JsonIgnore]
+        public int FromParameter { get; } = value;
+
+        public int Value { get; set; }
+    }
+
+    public record HexRecord(
+        [property: JsonConverter(typeof(HexConverter))]
+        int FooBar);
+
+    public record RenamedHexRecord(
+        [property: JsonProperty("hex"), JsonConverter(typeof(HexConverter))]
+        int FooBar);
+
+    public class HexConverter :
+        JsonConverter
+    {
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer) =>
+            writer.WriteValue($"0x{(int) value:x}");
+
+        public override object ReadJson(JsonReader reader, Type type, object existingValue, JsonSerializer serializer) =>
+            Convert.ToInt32((string) reader.Value, 16);
+
+        public override bool CanConvert(Type type) =>
+            type == typeof(int);
+    }
+
     [Fact]
     public void UsePrivateConstructorIfThereAreMultipleConstructorsWithParametersAndNothingToFallbackTo()
     {

@@ -268,4 +268,35 @@ public class CamelCaseNamingStrategyTests : TestFixtureBase
         Assert.Equal("building Property", CamelCaseNamingStrategy.ToCamelCase("Building Property"));
         Assert.Equal("building PROPERTY", CamelCaseNamingStrategy.ToCamelCase("BUILDING PROPERTY"));
     }
+
+    // only the first 512 keys are cached. the rest are still resolved, each time they are written
+    [Fact]
+    public void DictionaryKeysPastTheCacheLimitAreResolved()
+    {
+        var strategy = new CountingNamingStrategy();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var index = 0; index < 600; index++)
+            {
+                Assert.Equal($"key{index}", strategy.GetDictionaryKey($"KEY{index}", index));
+            }
+        }
+
+        Assert.Equal(600 + (600 - 512), strategy.Resolved);
+    }
+
+    class CountingNamingStrategy : NamingStrategy
+    {
+        public CountingNamingStrategy() =>
+            ProcessDictionaryKeys = true;
+
+        public int Resolved { get; private set; }
+
+        protected override string ResolvePropertyName(string name)
+        {
+            Resolved++;
+            return name.ToLowerInvariant();
+        }
+    }
 }

@@ -19,12 +19,15 @@ class QueryFilter(QueryExpression expression) :
             var v = container.First;
             while (v != null)
             {
+                var next = v.Next;
                 if (Expression.IsMatch(root, v, settings))
                 {
                     yield return v;
+
+                    next = DescendantWalker.NextSibling(v, container, next);
                 }
 
-                v = v.Next;
+                v = next;
             }
         }
     }

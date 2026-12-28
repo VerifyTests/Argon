@@ -13,11 +13,16 @@ class ArrayIndexFilter :
             {
                 if (t is JArray array)
                 {
-                    // index the backing list: foreach over a JToken goes through Children(),
-                    // which boxes an enumerator per input token
-                    for (var i = 0; i < array.Count; i++)
+                    // walk the children through the sibling links: foreach over a JToken goes
+                    // through Children(), which boxes an enumerator per input token
+                    var v = array.First;
+                    while (v != null)
                     {
-                        yield return array[i];
+                        var next = v.Next;
+
+                        yield return v;
+
+                        v = DescendantWalker.NextSibling(v, array, next);
                     }
                 }
                 else

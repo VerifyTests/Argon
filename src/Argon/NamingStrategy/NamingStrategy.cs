@@ -15,6 +15,10 @@ public abstract class NamingStrategy
 
     ConcurrentDictionary<string, string>? dictionaryKeyCache;
 
+    // tracked here since ConcurrentDictionary.Count takes every lock in the dictionary, and a full
+    // cache is checked for each key that is not in it
+    int dictionaryKeyCacheCount;
+
     /// <summary>
     /// A flag indicating whether dictionary keys should be processed.
     /// Defaults to <c>false</c>.
@@ -69,9 +73,10 @@ public abstract class NamingStrategy
         }
 
         resolved = ResolvePropertyName(name);
-        if (cache.Count < dictionaryKeyCacheMax)
+        if (dictionaryKeyCacheCount < dictionaryKeyCacheMax &&
+            cache.TryAdd(name, resolved))
         {
-            cache.TryAdd(name, resolved);
+            Interlocked.Increment(ref dictionaryKeyCacheCount);
         }
 
         return resolved;

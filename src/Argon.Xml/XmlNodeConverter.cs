@@ -181,9 +181,9 @@ public class XmlNodeConverter :
         return false;
     }
 
-    void SerializeGroupedNodes(JsonWriter writer, IXmlNode node, XmlNamespaceManager manager, bool writePropertyName)
+    void SerializeGroupedNodes(JsonWriter writer, List<IXmlNode> childNodes, XmlNamespaceManager manager, bool writePropertyName)
     {
-        switch (node.ChildNodes.Count)
+        switch (childNodes.Count)
         {
             case 0:
             {
@@ -193,8 +193,8 @@ public class XmlNodeConverter :
             case 1:
             {
                 // avoid grouping when there is only one node
-                var nodeName = GetPropertyName(node.ChildNodes[0], manager);
-                WriteGroupedNodes(writer, manager, writePropertyName, node.ChildNodes, nodeName);
+                var nodeName = GetPropertyName(childNodes[0], manager);
+                WriteGroupedNodes(writer, manager, writePropertyName, childNodes, nodeName);
                 break;
             }
             default:
@@ -208,9 +208,9 @@ public class XmlNodeConverter :
 
                 string? nodeName = null;
 
-                for (var i = 0; i < node.ChildNodes.Count; i++)
+                for (var i = 0; i < childNodes.Count; i++)
                 {
-                    var childNode = node.ChildNodes[i];
+                    var childNode = childNodes[i];
                     var currentNodeName = GetPropertyName(childNode, manager);
 
                     if (nodesGroupedByName == null)
@@ -231,14 +231,14 @@ public class XmlNodeConverter :
                                 var nodes = new List<IXmlNode>(i);
                                 for (var j = 0; j < i; j++)
                                 {
-                                    nodes.Add(node.ChildNodes[j]);
+                                    nodes.Add(childNodes[j]);
                                 }
 
                                 nodesGroupedByName.Add(nodeName, nodes);
                             }
                             else
                             {
-                                nodesGroupedByName.Add(nodeName, node.ChildNodes[0]);
+                                nodesGroupedByName.Add(nodeName, childNodes[0]);
                             }
 
                             nodesGroupedByName.Add(currentNodeName, childNode);
@@ -265,7 +265,7 @@ public class XmlNodeConverter :
 
                 if (nodesGroupedByName == null)
                 {
-                    WriteGroupedNodes(writer, manager, writePropertyName, node.ChildNodes, nodeName!);
+                    WriteGroupedNodes(writer, manager, writePropertyName, childNodes, nodeName!);
                 }
                 else
                 {
@@ -355,16 +355,24 @@ public class XmlNodeConverter :
     {
         switch (node.NodeType)
         {
+            case XmlNodeType.Document when OmitRootObject:
+                // the declaration, document type and processing instructions are properties of the
+                // root object, so with that omitted there is nowhere to write them
+                var content = node.ChildNodes
+                    .Where(_ => _.NodeType is XmlNodeType.Element or XmlNodeType.Comment)
+                    .ToList();
+                SerializeGroupedNodes(writer, content, manager, writePropertyName);
+                break;
             case XmlNodeType.Document:
             case XmlNodeType.DocumentFragment:
-                SerializeGroupedNodes(writer, node, manager, writePropertyName);
+                SerializeGroupedNodes(writer, node.ChildNodes, manager, writePropertyName);
                 break;
             case XmlNodeType.Element:
                 if (IsArray(node) &&
                     AllSameName(node) &&
                     node.ChildNodes.Count > 0)
                 {
-                    SerializeGroupedNodes(writer, node, manager, false);
+                    SerializeGroupedNodes(writer, node.ChildNodes, manager, false);
                 }
                 else
                 {
@@ -422,7 +430,7 @@ public class XmlNodeConverter :
                             SerializeNode(writer, attribute, manager, true);
                         }
 
-                        SerializeGroupedNodes(writer, node, manager, true);
+                        SerializeGroupedNodes(writer, node.ChildNodes, manager, true);
 
                         writer.WriteEndObject();
                     }

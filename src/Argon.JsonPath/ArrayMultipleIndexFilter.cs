@@ -9,9 +9,24 @@ class ArrayMultipleIndexFilter(List<int> indexes) :
     {
         foreach (var token in current)
         {
-            foreach (var index in Indexes)
+            // find every match first, since removing one moves the tokens after it. a missing
+            // index is left until its turn, so that the matches before it are returned
+            var matches = new JToken?[Indexes.Count];
+            if (token is JArray array)
             {
-                var v = GetTokenIndex(token, settings, index);
+                for (var i = 0; i < matches.Length; i++)
+                {
+                    var index = Indexes[i];
+                    if (index >= 0 && index < array.Count)
+                    {
+                        matches[i] = array[index];
+                    }
+                }
+            }
+
+            for (var i = 0; i < matches.Length; i++)
+            {
+                var v = matches[i] ?? GetTokenIndex(token, settings, Indexes[i]);
 
                 if (v != null)
                 {

@@ -78,35 +78,47 @@ public class JsonObjectContract : JsonContainerContract
         return indexes.GetValueOrDefault(property, -1);
     }
 
-    bool? hasRequiredOrDefaultValueProperties;
-
-    internal bool HasRequiredOrDefaultValueProperties
+    /// <summary>
+    /// Gets the constructor parameter that <paramref name="member" /> supplies the value of, for a
+    /// member that is serialized with a different name to the parameter.
+    /// </summary>
+    internal JsonProperty? GetParameterForMember(JsonProperty member)
     {
-        get
+        foreach (var parameter in CreatorParameters.List)
         {
-            if (hasRequiredOrDefaultValueProperties == null)
+            if (parameter.ParameterMember == member)
             {
-                hasRequiredOrDefaultValueProperties = false;
-
-                if (ItemRequired.GetValueOrDefault(Required.Default) == Required.Default)
-                {
-                    foreach (var property in Properties)
-                    {
-                        if (property.Required != Required.Default || (property.DefaultValueHandling & DefaultValueHandling.Populate) == DefaultValueHandling.Populate)
-                        {
-                            hasRequiredOrDefaultValueProperties = true;
-                            break;
-                        }
-                    }
-                }
-                else
-                {
-                    hasRequiredOrDefaultValueProperties = true;
-                }
+                return parameter;
             }
-
-            return hasRequiredOrDefaultValueProperties.GetValueOrDefault();
         }
+
+        return null;
+    }
+
+    // null until computed. boxed so that it is published in one write: a contract is shared between
+    // threads, and one of them could read the two fields of a bool? while another is setting them
+    object? hasRequiredOrDefaultValueProperties;
+
+    internal bool HasRequiredOrDefaultValueProperties =>
+        (bool) (hasRequiredOrDefaultValueProperties ??= BoxedPrimitives.Get(FindRequiredOrDefaultValueProperty()));
+
+    bool FindRequiredOrDefaultValueProperty()
+    {
+        if (ItemRequired.GetValueOrDefault(Required.Default) != Required.Default)
+        {
+            return true;
+        }
+
+        foreach (var property in Properties.List)
+        {
+            if (property.Required != Required.Default ||
+                (property.DefaultValueHandling & DefaultValueHandling.Populate) == DefaultValueHandling.Populate)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     List<JsonProperty>? presenceRelevantProperties;

@@ -119,9 +119,17 @@ public class DataTableConverter :
 
             reader.ReadAndAssert();
 
+            // checked before the column is resolved, since that moves the reader on to the first
+            // element of an array, which can itself be null
+            var isNull = reader.TokenType is JsonToken.Null or JsonToken.Undefined;
+
             var column = GetColumn(reader, table, columnName);
 
-            if (column.DataType == typeof(DataTable))
+            if (isNull)
+            {
+                row[columnName] = DBNull.Value;
+            }
+            else if (column.DataType == typeof(DataTable))
             {
                 if (reader.TokenType == JsonToken.StartArray)
                 {

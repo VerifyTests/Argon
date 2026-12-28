@@ -1418,4 +1418,107 @@ public class JTokenTests : TestFixtureBase
         var token = o.SelectToken(path);
         Assert.Equal(v, token);
     }
+
+    // Descendants() threw a NullReferenceException once the current token had been removed
+    [Fact]
+    public void DescendantsAllowsReplacingTheCurrentToken()
+    {
+        var o = JObject.Parse("""{"a":"x","b":{"c":"y","d":[1,2]},"e":3}""");
+
+        foreach (var value in o.Descendants().OfType<JValue>())
+        {
+            value.Replace("***");
+        }
+
+        Assert.Equal("""{"a":"***","b":{"c":"***","d":["***","***"]},"e":"***"}""", o.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void DescendantsDoesNotVisitTheContentOfAReplacedToken()
+    {
+        var o = JObject.Parse("""{"a":{"x":{"y":1}},"b":{"x":2}}""");
+        var visited = 0;
+
+        foreach (var inner in o.Descendants().OfType<JObject>())
+        {
+            visited++;
+            inner.Replace(new JObject(new JProperty("z", 0)));
+        }
+
+        Assert.Equal(2, visited);
+        Assert.Equal("""{"a":{"z":0},"b":{"z":0}}""", o.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void DescendantsAllowsRemovingTheCurrentToken()
+    {
+        var array = JArray.Parse("[{},1,[2,3],4]");
+        foreach (var value in array.Descendants().OfType<JValue>())
+        {
+            value.Remove();
+        }
+
+        Assert.Equal("[{},[]]", array.ToString(Formatting.None));
+
+        var o = JObject.Parse("""{"a":1,"b":{"a":2,"c":3},"d":{"a":4}}""");
+        foreach (var property in o.Descendants().OfType<JProperty>())
+        {
+            if (property.Name == "a")
+            {
+                property.Remove();
+            }
+        }
+
+        Assert.Equal("""{"b":{"c":3},"d":{}}""", o.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void DescendantsAllowsRemovingThePropertyOfTheCurrentToken()
+    {
+        var o = JObject.Parse("""{"a":1,"b":{"c":"x","d":2},"e":3}""");
+
+        foreach (var value in o.Descendants().OfType<JValue>())
+        {
+            if (value.Type == JTokenType.Integer)
+            {
+                value.Parent!.Remove();
+            }
+        }
+
+        Assert.Equal("""{"b":{"c":"x"}}""", o.ToString(Formatting.None));
+    }
+
+    // there is nowhere to continue from, so say so rather than stopping early
+    [Fact]
+    public void DescendantsThrowsWhenAContainerOfTheCurrentTokenIsRemoved()
+    {
+        var array = JArray.Parse("""[{"a":1},{"a":2}]""");
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+        {
+            foreach (var value in array.Descendants().OfType<JValue>())
+            {
+                value.Parent!.Parent!.Remove();
+            }
+        });
+
+        Assert.Equal("Tokens were modified in a way that prevents the enumeration from continuing.", exception.Message);
+    }
+
+    [Fact]
+    public void DescendantsOfPropertyStaysInsideTheProperty()
+    {
+        var o = JObject.Parse("""{"a":[1,2],"b":3}""");
+        var property = o.Property("a")!;
+
+        Assert.Equal(3, property.Descendants().Count());
+        Assert.Equal(4, property.DescendantsAndSelf().Count());
+
+        foreach (var value in property.Descendants().OfType<JValue>())
+        {
+            value.Replace(0);
+        }
+
+        Assert.Equal("""{"a":[0,0],"b":3}""", o.ToString(Formatting.None));
+    }
 }

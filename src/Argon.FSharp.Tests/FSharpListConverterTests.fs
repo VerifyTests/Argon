@@ -128,3 +128,38 @@ let ``Serialize List of tuples`` () =
   }
 ]""",
         json)
+
+/// Fails a read that carries on past the end of the JSON, so a regression fails rather than hangs
+type EndGuardReader(json: string) =
+    inherit JsonTextReader(new System.IO.StringReader(json))
+    let mutable readsPastEnd = 0
+
+    override _.Read() =
+        if base.Read() then
+            true
+        else
+            readsPastEnd <- readsPastEnd + 1
+
+            if readsPastEnd > 10 then
+                raise (InvalidOperationException("Read past the end of the JSON"))
+
+            false
+
+// the result of Read was ignored, so the last item was added again and again, without end
+[<Theory>]
+[<InlineData("[1,")>]
+[<InlineData("[1")>]
+[<InlineData("[")>]
+let ``Deserialize truncated list throws`` (json: string) =
+    let serializer = JsonSerializer()
+    serializer.Converters.Add(FSharpListConverter())
+    use reader = new EndGuardReader(json)
+
+    Assert.Throws<JsonSerializationException>(fun () -> serializer.Deserialize(reader, typeof<int list>) |> ignore)
+    |> ignore
+
+[<Fact>]
+let ``Deserialize list`` () =
+    let converter = FSharpListConverter()
+    Assert.Equal<int list>([ 1; 2 ], JsonConvert.DeserializeObject<int list>("[1,2]", converter))
+    Assert.Equal<int list>([], JsonConvert.DeserializeObject<int list>("[]", converter))

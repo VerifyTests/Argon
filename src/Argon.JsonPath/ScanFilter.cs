@@ -14,19 +14,15 @@ class ScanFilter(string? name) :
                 yield return c;
             }
 
-            var value = c;
-
-            while (true)
+            if (c is not JContainer container)
             {
-                var container = value as JContainer;
+                continue;
+            }
 
-                value = GetNextScanValue(c, container, value);
-                if (value == null)
-                {
-                    break;
-                }
-
-                if (value is JProperty property)
+            var walker = new DescendantWalker(container);
+            while (walker.MoveNext())
+            {
+                if (walker.Current is JProperty property)
                 {
                     if (property.Name == Name)
                     {
@@ -37,7 +33,7 @@ class ScanFilter(string? name) :
                 {
                     if (Name == null)
                     {
-                        yield return value;
+                        yield return walker.Current!;
                     }
                 }
             }

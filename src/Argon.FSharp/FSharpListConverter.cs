@@ -43,14 +43,14 @@ public class FSharpListConverter :
     {
         var list = new List<T>();
 
-        reader.Read();
+        reader.ReadAndAssert();
         while (reader.TokenType != JsonToken.EndArray)
         {
             var item = serializer.Deserialize<T>(reader);
 
             list.Add(item);
 
-            reader.Read();
+            reader.ReadAndAssert();
         }
 
         return ListModule.OfSeq(list);

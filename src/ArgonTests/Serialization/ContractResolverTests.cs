@@ -712,4 +712,38 @@ public class ContractResolverTests : TestFixtureBase
 
         Assert.IsType<RegexConverter>(contract.InternalConverter);
     }
+
+    // false was published before the properties had been checked, so another thread using the
+    // contract for the first time skipped the required members
+    [Fact]
+    public async Task RequiredPropertiesAreSeenByConcurrentFirstUse()
+    {
+        var properties = Enumerable.Range(0, 2000)
+            .Select(_ => new JsonProperty(typeof(int), typeof(object))
+            {
+                PropertyName = $"Property{_}"
+            })
+            .ToList();
+        properties[^1].Required = Required.Always;
+
+        const int threads = 4;
+        for (var round = 0; round < 100; round++)
+        {
+            var contract = new JsonObjectContract(typeof(object));
+            contract.Properties.AddRange(properties);
+
+            using var barrier = new Barrier(threads);
+            var results = await Task.WhenAll(
+                Enumerable.Range(0, threads)
+                    .Select(_ => Task.Factory.StartNew(
+                        () =>
+                        {
+                            barrier.SignalAndWait();
+                            return contract.HasRequiredOrDefaultValueProperties;
+                        },
+                        TaskCreationOptions.LongRunning)));
+
+            Assert.All(results, Assert.True);
+        }
+    }
 }
