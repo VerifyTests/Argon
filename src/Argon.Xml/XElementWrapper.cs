@@ -100,5 +100,15 @@
     public string? GetPrefixOfNamespace(string namespaceUri) =>
         Element.GetPrefixOfNamespace(namespaceUri);
 
+    public string? GetNamespaceOfPrefix(string prefix)
+    {
+        if (prefix.Length == 0)
+        {
+            return Element.GetDefaultNamespace().NamespaceName;
+        }
+
+        return Element.GetNamespaceOfPrefix(prefix)?.NamespaceName;
+    }
+
     public bool IsEmpty => Element.IsEmpty;
 }

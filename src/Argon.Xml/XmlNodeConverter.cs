@@ -19,6 +19,7 @@ public class XmlNodeConverter :
     const string significantWhitespaceName = "#significant-whitespace";
     const string declarationName = "?xml";
     const string jsonNamespaceUri = "http://james.newtonking.com/projects/json";
+    const string xmlnsNamespaceUri = "http://www.w3.org/2000/xmlns/";
 
     /// <summary>
     /// Gets or sets the name of the root element to insert when deserializing to XML if the JSON structure has produced multiple root elements.
@@ -121,12 +122,33 @@ public class XmlNodeConverter :
             ? null
             : manager.LookupPrefix(node.NamespaceUri);
 
+        if (prefix is "" &&
+            node is {NodeType: XmlNodeType.Attribute, NamespaceUri.Length: > 0})
+        {
+            prefix = LookupAttributePrefix(node.NamespaceUri, manager);
+        }
+
         if (prefix.IsNullOrEmpty())
         {
             return XmlConvert.DecodeName(node.LocalName);
         }
 
         return $"{prefix}:{XmlConvert.DecodeName(node.LocalName)}";
+    }
+
+    // the default namespace does not apply to attributes, so they need one of the other prefixes
+    static string? LookupAttributePrefix(string namespaceUri, XmlNamespaceManager manager)
+    {
+        foreach (var pair in manager.GetNamespacesInScope(XmlNamespaceScope.ExcludeXml))
+        {
+            if (pair.Key.Length > 0 &&
+                pair.Value == namespaceUri)
+            {
+                return pair.Key;
+            }
+        }
+
+        return null;
     }
 
     static string GetPropertyName(IXmlNode node, XmlNamespaceManager manager)
@@ -168,6 +190,117 @@ public class XmlNodeConverter :
         }
     }
 
+    // an element can declare the namespace that its own prefix uses, so the namespaces of its parent
+    // are not always enough to name it. null when no node declares a namespace
+    static string[]? ResolveDeclaredNames(List<IXmlNode> nodes, XmlNamespaceManager manager)
+    {
+        if (!AnyDeclaresNamespace(nodes))
+        {
+            return null;
+        }
+
+        var names = new string[nodes.Count];
+        var counts = new Dictionary<string, int>();
+        for (var i = 0; i < names.Length; i++)
+        {
+            var name = GetPropertyName(nodes[i], manager);
+            names[i] = name;
+            counts.TryGetValue(name, out var count);
+            counts[name] = count + 1;
+        }
+
+        for (var i = 0; i < names.Length; i++)
+        {
+            var node = nodes[i];
+            if (!DeclaresNamespace(node))
+            {
+                continue;
+            }
+
+            var inheritedName = names[i];
+            var inheritedPrefix = manager.LookupPrefix(node.NamespaceUri!);
+
+            manager.PushScope();
+            AddNamespaces(node, manager);
+            var name = GetPropertyName(node, manager);
+            manager.PopScope();
+
+            // stay in the same array as the siblings when the name they use is also correct here
+            if (name != inheritedName &&
+                (counts[inheritedName] > 1 || IsArray(node)) &&
+                ((IXmlElement) node).GetNamespaceOfPrefix(inheritedPrefix ?? string.Empty) == node.NamespaceUri)
+            {
+                continue;
+            }
+
+            names[i] = name;
+        }
+
+        return names;
+    }
+
+    static bool AnyDeclaresNamespace(List<IXmlNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (DeclaresNamespace(node))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool DeclaresNamespace(IXmlNode node)
+    {
+        foreach (var attribute in node.Attributes)
+        {
+            if (attribute.NamespaceUri == xmlnsNamespaceUri)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool DeclaresNewPrefix(IXmlNode node, XmlNamespaceManager manager)
+    {
+        foreach (var attribute in node.Attributes)
+        {
+            if (attribute.NamespaceUri == xmlnsNamespaceUri &&
+                attribute.LocalName != "xmlns" &&
+                attribute.Value != jsonNamespaceUri &&
+                attribute.Value != manager.LookupNamespace(XmlConvert.DecodeName(attribute.LocalName)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static void AddNamespaces(IXmlNode node, XmlNamespaceManager manager)
+    {
+        foreach (var attribute in node.Attributes)
+        {
+            if (attribute.NamespaceUri == xmlnsNamespaceUri)
+            {
+                var namespacePrefix = attribute.LocalName == "xmlns"
+                    ? string.Empty
+                    : XmlConvert.DecodeName(attribute.LocalName);
+                var namespaceUri = attribute.Value;
+                if (namespaceUri == null)
+                {
+                    throw new JsonSerializationException("Namespace attribute must have a value.");
+                }
+
+                manager.AddNamespace(namespacePrefix, namespaceUri);
+            }
+        }
+    }
+
     static bool IsArray(IXmlNode node)
     {
         foreach (var attribute in node.Attributes)
@@ -183,6 +316,8 @@ public class XmlNodeConverter :
 
     void SerializeGroupedNodes(JsonWriter writer, List<IXmlNode> childNodes, XmlNamespaceManager manager, bool writePropertyName)
     {
+        var declaredNames = ResolveDeclaredNames(childNodes, manager);
+
         switch (childNodes.Count)
         {
             case 0:
@@ -193,7 +328,7 @@ public class XmlNodeConverter :
             case 1:
             {
                 // avoid grouping when there is only one node
-                var nodeName = GetPropertyName(childNodes[0], manager);
+                var nodeName = declaredNames?[0] ?? GetPropertyName(childNodes[0], manager);
                 WriteGroupedNodes(writer, manager, writePropertyName, childNodes, nodeName);
                 break;
             }
@@ -211,7 +346,7 @@ public class XmlNodeConverter :
                 for (var i = 0; i < childNodes.Count; i++)
                 {
                     var childNode = childNodes[i];
-                    var currentNodeName = GetPropertyName(childNode, manager);
+                    var currentNodeName = declaredNames?[i] ?? GetPropertyName(childNode, manager);
 
                     if (nodesGroupedByName == null)
                     {
@@ -324,7 +459,7 @@ public class XmlNodeConverter :
         }
         else
         {
-            SerializeNode(writer, groupedNodes[0], manager, writePropertyName);
+            SerializeNode(writer, groupedNodes[0], manager, writePropertyName, elementNames);
         }
     }
 
@@ -347,11 +482,11 @@ public class XmlNodeConverter :
         }
         else
         {
-            SerializeNode(writer, node, manager, writePropertyName);
+            SerializeNode(writer, node, manager, writePropertyName, elementNames);
         }
     }
 
-    void SerializeNode(JsonWriter writer, IXmlNode node, XmlNamespaceManager manager, bool writePropertyName)
+    void SerializeNode(JsonWriter writer, IXmlNode node, XmlNamespaceManager manager, bool writePropertyName, string? elementName = null)
     {
         switch (node.NodeType)
         {
@@ -368,36 +503,22 @@ public class XmlNodeConverter :
                 SerializeGroupedNodes(writer, node.ChildNodes, manager, writePropertyName);
                 break;
             case XmlNodeType.Element:
+                // a nested array has nowhere to write the prefixes that the element declares
                 if (IsArray(node) &&
                     AllSameName(node) &&
-                    node.ChildNodes.Count > 0)
+                    node.ChildNodes.Count > 0 &&
+                    !DeclaresNewPrefix(node, manager))
                 {
                     SerializeGroupedNodes(writer, node.ChildNodes, manager, false);
                 }
                 else
                 {
                     manager.PushScope();
-
-                    foreach (var attribute in node.Attributes)
-                    {
-                        if (attribute.NamespaceUri == "http://www.w3.org/2000/xmlns/")
-                        {
-                            var namespacePrefix = attribute.LocalName == "xmlns"
-                                ? string.Empty
-                                : XmlConvert.DecodeName(attribute.LocalName);
-                            var namespaceUri = attribute.Value;
-                            if (namespaceUri == null)
-                            {
-                                throw new JsonSerializationException("Namespace attribute must have a value.");
-                            }
-
-                            manager.AddNamespace(namespacePrefix, namespaceUri);
-                        }
-                    }
+                    AddNamespaces(node, manager);
 
                     if (writePropertyName)
                     {
-                        writer.WritePropertyName(GetPropertyName(node, manager));
+                        writer.WritePropertyName(elementName ?? GetPropertyName(node, manager));
                     }
 
                     if (!ValueAttributes(node.Attributes) &&
@@ -683,21 +804,53 @@ public class XmlNodeConverter :
             throw JsonSerializationException.Create(reader, "XmlNodeConverter cannot convert JSON with an empty property name to XML.");
         }
 
-        Dictionary<string, string?>? attributeNameValues = null;
-        string? elementPrefix = null;
+        // the namespaces an element declares apply to it and its content, not to what follows it
+        manager.PushScope();
 
-        if (EncodeSpecialCharacters)
+        Dictionary<string, string?>? attributeNameValues = null;
+        if (ShouldReadInto(reader))
         {
-            if (ShouldReadInto(reader))
+            if (EncodeSpecialCharacters)
             {
                 reader.ReadAndAssert();
             }
+            else
+            {
+                attributeNameValues = ReadAttributeElements(reader, manager);
+            }
         }
-        else
+
+        ReadElementInScope(reader, document, currentNode, propertyName, manager, attributeNameValues);
+
+        manager.PopScope();
+
+        if (attributeNameValues != null)
         {
-            attributeNameValues = ShouldReadInto(reader)
-                ? ReadAttributeElements(reader, manager)
-                : null;
+            KeepUndeclaredPrefixes(attributeNameValues, manager);
+        }
+    }
+
+    // JSON can declare a prefix on the first of several siblings and use it on all of them. that is
+    // not valid in XML, but the prefix has no other meaning, so let the later ones use it
+    static void KeepUndeclaredPrefixes(Dictionary<string, string?> attributeNameValues, XmlNamespaceManager manager)
+    {
+        foreach (var nameValue in attributeNameValues)
+        {
+            if (IsNamespaceAttribute(nameValue.Key, out var prefix) &&
+                prefix.Length > 0 &&
+                manager.LookupNamespace(prefix) == null)
+            {
+                manager.AddNamespace(prefix, nameValue.Value!);
+            }
+        }
+    }
+
+    void ReadElementInScope(JsonReader reader, IXmlDocument document, IXmlNode currentNode, string propertyName, XmlNamespaceManager manager, Dictionary<string, string?>? attributeNameValues)
+    {
+        string? elementPrefix = null;
+
+        if (!EncodeSpecialCharacters)
+        {
             elementPrefix = XmlUtils.GetPrefix(propertyName);
 
             if (propertyName.StartsWith('@'))
@@ -782,13 +935,9 @@ public class XmlNodeConverter :
             case JsonToken.EndObject:
 
                 // finished element will have no children to deserialize
-                manager.RemoveNamespace(string.Empty, manager.DefaultNamespace);
                 break;
             default:
-                manager.PushScope();
                 DeserializeNode(reader, document, manager, element);
-                manager.PopScope();
-                manager.RemoveNamespace(string.Empty, manager.DefaultNamespace);
                 break;
         }
     }
@@ -895,20 +1044,22 @@ public class XmlNodeConverter :
 
         if (count == 1 && WriteArrayAttribute)
         {
-            // Match on the decoded local name and namespace (not the raw JSON property name),
-            // otherwise prefixed or XML-encoded names never match and a single-element nested
-            // array loses its json:Array marker on round-trip.
-            XmlUtils.GetQualifiedNameParts(EncodeName(propertyName), out var qualifiedPrefix, out var localName);
-            var ns = qualifiedPrefix.IsNullOrEmpty() ? manager.DefaultNamespace : manager.LookupNamespace(qualifiedPrefix);
+            AddJsonArrayAttributeToItem(nestedArrayElement, propertyName, document);
+        }
+    }
 
-            foreach (var childNode in nestedArrayElement.ChildNodes)
-            {
-                if (childNode is IXmlElement element && element.LocalName == localName && element.NamespaceUri == ns)
-                {
-                    AddJsonArrayAttribute(element, document);
-                    break;
-                }
-            }
+    // marks the element that was just added for the only item of an array
+    void AddJsonArrayAttributeToItem(IXmlNode currentNode, string propertyName, IXmlDocument document)
+    {
+        // Match on the encoded local name (not the raw JSON property name), otherwise prefixed or
+        // XML-encoded names never match and a single-element array loses its json:Array marker on
+        // round-trip. The namespace is not compared, since the item can declare its own prefix.
+        var localName = XmlUtils.GetLocalName(EncodeName(propertyName));
+
+        if (currentNode.ChildNodes.LastOrDefault() is IXmlElement element &&
+            element.LocalName == localName)
+        {
+            AddJsonArrayAttribute(element, document);
         }
     }
 
@@ -1185,17 +1336,7 @@ public class XmlNodeConverter :
 
                         if (count == 1 && WriteArrayAttribute)
                         {
-                            XmlUtils.GetQualifiedNameParts(EncodeName(propertyName), out var elementPrefix, out var localName);
-                            var ns = elementPrefix.IsNullOrEmpty() ? manager.DefaultNamespace : manager.LookupNamespace(elementPrefix);
-
-                            foreach (var childNode in currentNode.ChildNodes)
-                            {
-                                if (childNode is IXmlElement element && element.LocalName == localName && element.NamespaceUri == ns)
-                                {
-                                    AddJsonArrayAttribute(element, document);
-                                    break;
-                                }
-                            }
+                            AddJsonArrayAttributeToItem(currentNode, propertyName, document);
                         }
                     }
                     else

@@ -12,5 +12,8 @@
     public string GetPrefixOfNamespace(string namespaceUri) =>
         element.GetPrefixOfNamespace(namespaceUri);
 
+    public string GetNamespaceOfPrefix(string prefix) =>
+        element.GetNamespaceOfPrefix(prefix);
+
     public bool IsEmpty => element.IsEmpty;
 }
