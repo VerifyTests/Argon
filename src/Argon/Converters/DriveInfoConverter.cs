@@ -7,5 +7,5 @@ class DriveInfoConverter :
         writer.WriteValue(value.Name.Replace('\\', '/'));
 
     public override DriveInfo ReadJson(JsonReader reader, Type type, DriveInfo? existingValue, bool hasExisting, JsonSerializer serializer) =>
-        new(reader.GetConverterString(type));
+        reader.ConvertString(type, reader.GetConverterString(type), static _ => new DriveInfo(_));
 }

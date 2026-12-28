@@ -1081,10 +1081,11 @@ static class ConvertUtils
             }
         }
 
-        exponent += exponentFromMantissa;
+        // long, since an exponent that is close to the limits of an int would overflow
+        var scale = (long) exponent + exponentFromMantissa;
 
         // correct the decimal point
-        exponent -= numDecimalEnd - numDecimalStart;
+        scale -= numDecimalEnd - numDecimalStart;
 
         if (mantissaDigits <= 19)
         {
@@ -1095,25 +1096,25 @@ static class ConvertUtils
             value = hi19 / new decimal(1, 0, 0, false, (byte) (mantissaDigits - 19)) + lo10;
         }
 
-        if (exponent > 0)
+        if (scale > 0)
         {
-            mantissaDigits += exponent;
-            if (mantissaDigits > 29)
+            var digits = mantissaDigits + scale;
+            if (digits > 29)
             {
                 return ParseResult.Overflow;
             }
 
-            if (mantissaDigits == 29)
+            if (digits == 29)
             {
-                if (exponent > 1)
+                if (scale > 1)
                 {
-                    value /= new decimal(1, 0, 0, false, (byte) (exponent - 1));
+                    value /= new decimal(1, 0, 0, false, (byte) (scale - 1));
                     if (value > decimalMaxValueHi28)
                     {
                         return ParseResult.Overflow;
                     }
                 }
-                else if (value == decimalMaxValueHi28 && digit29 > decimalMaxValueLo1)
+                else if (value > decimalMaxValueHi28 || (value == decimalMaxValueHi28 && digit29 > decimalMaxValueLo1))
                 {
                     return ParseResult.Overflow;
                 }
@@ -1122,32 +1123,32 @@ static class ConvertUtils
             }
             else
             {
-                value /= new decimal(1, 0, 0, false, (byte) exponent);
+                value /= new decimal(1, 0, 0, false, (byte) scale);
             }
         }
         else
         {
-            if (digit29 >= '5' && exponent >= -28)
+            if (digit29 >= '5' && scale >= -28)
             {
                 ++value;
             }
 
-            if (exponent < 0)
+            if (scale < 0)
             {
-                if (mantissaDigits + exponent + 28 <= 0)
+                if (mantissaDigits + scale + 28 <= 0)
                 {
                     value = isNegative ? -0M : 0M;
                     return ParseResult.Success;
                 }
 
-                if (exponent >= -28)
+                if (scale >= -28)
                 {
-                    value *= new decimal(1, 0, 0, false, (byte) -exponent);
+                    value *= new decimal(1, 0, 0, false, (byte) -scale);
                 }
                 else
                 {
                     value /= 1e28M;
-                    value *= new decimal(1, 0, 0, false, (byte) (-exponent - 28));
+                    value *= new decimal(1, 0, 0, false, (byte) (-scale - 28));
                 }
             }
         }

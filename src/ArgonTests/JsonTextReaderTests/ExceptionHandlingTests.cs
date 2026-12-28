@@ -522,13 +522,8 @@ public class ExceptionHandlingTests : TestFixtureBase
         Assert.True(jsonTextReader.Read());
         Assert.Equal(JsonToken.PropertyName, jsonTextReader.TokenType);
 
-        try
-        {
-            jsonTextReader.ReadAsBytes();
-        }
-        catch (FormatException)
-        {
-        }
+        var exception = Assert.Throws<JsonReaderException>(jsonTextReader.ReadAsBytes);
+        Assert.Equal("Error reading bytes. The string is not valid base64. Path 'ChildId', line 2, position 18.", exception.Message);
 
         Assert.True(jsonTextReader.Read());
         Assert.Equal(JsonToken.EndObject, jsonTextReader.TokenType);

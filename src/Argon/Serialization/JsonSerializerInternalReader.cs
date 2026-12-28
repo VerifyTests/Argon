@@ -216,7 +216,7 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
                     // string that needs to be returned as a byte array should be base 64 decoded
                     if (type == typeof(byte[]))
                     {
-                        return Convert.FromBase64String(s);
+                        return reader.ConvertString(type, s, Convert.FromBase64String);
                     }
 
                     // convert empty string to null automatically for nullable types
@@ -1673,7 +1673,7 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
 
                     try
                     {
-                        if (!reader.Read())
+                        if (!reader.ReadAndMoveToContent())
                         {
                             throw JsonSerializationException.Create(reader, $"Unexpected end when setting {memberName}'s value.");
                         }
@@ -1724,6 +1724,8 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
                         }
                     }
 
+                    break;
+                case JsonToken.Comment:
                     break;
                 case JsonToken.EndObject:
                     finished = true;

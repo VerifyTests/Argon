@@ -7,5 +7,5 @@ public class EncodingConverter :
         writer.WriteValue(value.WebName);
 
     public override Encoding ReadJson(JsonReader reader, Type type, Encoding? existingValue, bool hasExisting, JsonSerializer serializer) =>
-        Encoding.GetEncoding(reader.GetConverterString(type));
+        reader.ConvertString(type, reader.GetConverterString(type), Encoding.GetEncoding);
 }

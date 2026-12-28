@@ -10,6 +10,112 @@ using Formatting = Argon.Formatting;
 
 public class ReferenceLoopHandlingTests : TestFixtureBase
 {
+    // the setting of the property was not used once its value was passed to a converter. The name of the
+    // property had been written by then, so skipping the value was an error.
+    [Theory]
+    [InlineData(ReferenceLoopHandling.Ignore)]
+    [InlineData(ReferenceLoopHandling.Error)]
+    [InlineData(ReferenceLoopHandling.Serialize)]
+    public void PropertyWithConverter(ReferenceLoopHandling handling)
+    {
+        var value = new LoopWithConverter
+        {
+            Name = "a"
+        };
+        value.Property = value;
+        value.Items =
+        [
+            value,
+            value
+        ];
+
+        var settings = new JsonSerializerSettings
+        {
+            ReferenceLoopHandling = handling
+        };
+
+        Assert.Equal("""{"Name":"a","Property":"a","Items":["a","a"]}""", JsonConvert.SerializeObject(value, settings));
+    }
+
+    [Fact]
+    public void PropertyWithConverterFromSettings()
+    {
+        var value = new LoopWithoutConverter
+        {
+            Name = "a"
+        };
+        value.Property = value;
+
+        var serializer = JsonSerializer.Create(
+            new()
+            {
+                ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
+                Converters = [new OnlyInLoopConverter()]
+            });
+
+        var stringWriter = new StringWriter();
+        serializer.Serialize(stringWriter, value);
+        Assert.Equal("""{"Name":"a","Property":{"Loop":"a"}}""", stringWriter.ToString());
+    }
+
+    public class LoopWithConverter
+    {
+        public string Name { get; set; }
+
+        [JsonProperty(ReferenceLoopHandling = ReferenceLoopHandling.Serialize)]
+        [JsonConverter(typeof(LoopNameConverter))]
+        public LoopWithConverter Property { get; set; }
+
+        [JsonProperty(ItemReferenceLoopHandling = ReferenceLoopHandling.Serialize, ItemConverterType = typeof(LoopNameConverter))]
+        public List<LoopWithConverter> Items { get; set; }
+    }
+
+    public class LoopNameConverter : JsonConverter<LoopWithConverter>
+    {
+        public override void WriteJson(JsonWriter writer, LoopWithConverter value, JsonSerializer serializer) =>
+            writer.WriteValue(value.Name);
+
+        public override LoopWithConverter ReadJson(JsonReader reader, Type type, LoopWithConverter existingValue, bool hasExisting, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
+
+    public class LoopWithoutConverter
+    {
+        public string Name { get; set; }
+
+        [JsonProperty(ReferenceLoopHandling = ReferenceLoopHandling.Serialize)]
+        public LoopWithoutConverter Property { get; set; }
+    }
+
+    // writes the first value the way it is written without a converter
+    public class OnlyInLoopConverter : JsonConverter
+    {
+        int depth;
+
+        public override bool CanConvert(Type type) =>
+            type == typeof(LoopWithoutConverter);
+
+        public override bool CanWrite
+        {
+            get
+            {
+                depth++;
+                return depth > 1;
+            }
+        }
+
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("Loop");
+            writer.WriteValue(((LoopWithoutConverter) value).Name);
+            writer.WriteEndObject();
+        }
+
+        public override object ReadJson(JsonReader reader, Type type, object existingValue, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
+
     [Fact]
     public void ReferenceLoopHandlingTest()
     {

@@ -26,10 +26,10 @@ class PathInfoConverter :
 
         if (type == typeof(DirectoryInfo))
         {
-            return new DirectoryInfo(path);
+            return reader.ConvertString(type, path, static _ => new DirectoryInfo(_));
         }
 
-        return new FileInfo(path);
+        return reader.ConvertString(type, path, static _ => new FileInfo(_));
     }
 
     public override bool CanConvert(Type type) =>

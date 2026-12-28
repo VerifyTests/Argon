@@ -156,6 +156,42 @@ public class JObjectTests : TestFixtureBase
         Assert.Single(d.Keys);
     }
 
+    // the keys came from an index, which puts an added property in the place of a removed one
+    [Theory]
+    [InlineData(3)]
+    [InlineData(9)]
+    [InlineData(20)]
+    public void KeysAndValuesHaveTheSameOrder(int count)
+    {
+        var o = new JObject();
+        for (var i = 0; i < count; i++)
+        {
+            o.Add($"p{i}", i);
+        }
+
+        IDictionary<string, JToken> d = o;
+        AssertOrder();
+
+        o.Remove("p0");
+        o.Remove("p2");
+        o.Add("added", 100);
+        AssertOrder();
+
+        o.First!.AddBeforeSelf(new JProperty("first", 101));
+        o.Property("p1")!.Replace(new JProperty("replaced", 102));
+        AssertOrder();
+
+        o.RemoveAll();
+        AssertOrder();
+
+        void AssertOrder()
+        {
+            Assert.Equal(o.Properties().Select(_ => _.Name), d.Keys);
+            Assert.Equal(o.Properties().Select(_ => _.Value), d.Values);
+            Assert.Equal(o.Count, d.Keys.Count);
+        }
+    }
+
     [Fact]
     public void TryGetValue()
     {

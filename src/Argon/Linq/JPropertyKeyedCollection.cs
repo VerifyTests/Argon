@@ -159,21 +159,19 @@ class JPropertyKeyedCollection() :
         return dictionary.TryGetValue(key, out value);
     }
 
+    // not from the dictionary, which puts an added key in the place of a removed one
     public ICollection<string> Keys
     {
         get
         {
-            EnsureDictionary();
-            return dictionary!.Keys;
-        }
-    }
+            var properties = InnerList;
+            var keys = new string[properties.Count];
+            for (var i = 0; i < keys.Length; i++)
+            {
+                keys[i] = ((JProperty) properties[i]).Name;
+            }
 
-    public ICollection<JToken> Values
-    {
-        get
-        {
-            EnsureDictionary();
-            return dictionary!.Values;
+            return keys;
         }
     }
 

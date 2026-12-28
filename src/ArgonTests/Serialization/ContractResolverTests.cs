@@ -746,4 +746,42 @@ public class ContractResolverTests : TestFixtureBase
             Assert.All(results, Assert.True);
         }
     }
+
+    // the default resolver is used in place of null, but not when writing a dictionary
+    [Fact]
+    public void NullContractResolver()
+    {
+        var value = new Dictionary<string, object>
+        {
+            {
+                "a", new Dictionary<int, Book>
+                {
+                    {
+                        1, new Book
+                        {
+                            BookName = "name"
+                        }
+                    }
+                }
+            },
+            {
+                "b", new[]
+                {
+                    1
+                }
+            }
+        };
+
+        var serializer = new JsonSerializer
+        {
+            ContractResolver = null
+        };
+
+        var stringWriter = new StringWriter();
+        serializer.Serialize(stringWriter, value);
+        Assert.Equal(JsonConvert.SerializeObject(value), stringWriter.ToString());
+
+        var result = serializer.Deserialize<Dictionary<string, JToken>>(new JsonTextReader(new StringReader(stringWriter.ToString())));
+        Assert.Equal("name", (string) result["a"]["1"]!["BookName"]);
+    }
 }

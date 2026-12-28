@@ -316,21 +316,21 @@ public abstract class JsonReader : IDisposable
                 }
 
                 v = ConvertUtils.NormalizeModernNumber(v)!;
-                if (v is BigInteger value)
+                try
                 {
-                    i = (int) value;
-                }
-                else
-                {
-                    try
+                    if (v is BigInteger value)
+                    {
+                        i = (int) value;
+                    }
+                    else
                     {
                         i = Convert.ToInt32(v, InvariantCulture);
                     }
-                    catch (Exception exception)
-                    {
-                        // handle error for large integer overflow exceptions
-                        throw JsonReaderException.Create(this, $"Could not convert to integer: {v}.", exception);
-                    }
+                }
+                catch (Exception exception)
+                {
+                    // handle error for large integer overflow exceptions
+                    throw JsonReaderException.Create(this, $"Could not convert to integer: {v}.", exception);
                 }
 
                 SetToken(i);
@@ -474,7 +474,14 @@ public abstract class JsonReader : IDisposable
                 }
                 else
                 {
-                    data = Convert.FromBase64String(s);
+                    try
+                    {
+                        data = Convert.FromBase64String(s);
+                    }
+                    catch (FormatException exception)
+                    {
+                        throw CreateInvalidBase64Exception(exception);
+                    }
                 }
 
                 SetToken(data);
@@ -499,6 +506,9 @@ public abstract class JsonReader : IDisposable
 
         throw JsonReaderException.Create(this, $"Error reading bytes. Unexpected token: {token}.");
     }
+
+    internal JsonReaderException CreateInvalidBase64Exception(FormatException exception) =>
+        JsonReaderException.Create(this, "Error reading bytes. The string is not valid base64.", exception);
 
     internal byte[] ReadArrayIntoByteArray()
     {
@@ -528,12 +538,20 @@ public abstract class JsonReader : IDisposable
                 throw JsonReaderException.Create(this, "Unexpected end when reading bytes.");
             case JsonToken.Integer:
                 var value = ConvertUtils.NormalizeModernNumber(Value);
-                if (value is BigInteger integer)
+                try
                 {
-                    value = (long) integer;
+                    if (value is BigInteger integer)
+                    {
+                        value = (long) integer;
+                    }
+
+                    buffer.Add(Convert.ToByte(value, InvariantCulture));
+                }
+                catch (OverflowException exception)
+                {
+                    throw JsonReaderException.Create(this, $"Could not convert integer to byte: {value}.", exception);
                 }
 
-                buffer.Add(Convert.ToByte(value, InvariantCulture));
                 return false;
             case JsonToken.EndArray:
                 return true;
@@ -728,21 +746,21 @@ public abstract class JsonReader : IDisposable
                 }
 
                 v = ConvertUtils.NormalizeModernNumber(v)!;
-                if (v is BigInteger value)
+                try
                 {
-                    d = (decimal) value;
-                }
-                else
-                {
-                    try
+                    if (v is BigInteger value)
+                    {
+                        d = (decimal) value;
+                    }
+                    else
                     {
                         d = Convert.ToDecimal(v, InvariantCulture);
                     }
-                    catch (Exception exception)
-                    {
-                        // handle error for large integer overflow exceptions
-                        throw JsonReaderException.Create(this, $"Could not convert to decimal: {v}.", exception);
-                    }
+                }
+                catch (Exception exception)
+                {
+                    // handle error for large integer overflow exceptions
+                    throw JsonReaderException.Create(this, $"Could not convert to decimal: {v}.", exception);
                 }
 
                 SetToken(d);

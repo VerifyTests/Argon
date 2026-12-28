@@ -238,8 +238,17 @@ static class DelegateFactory
     {
         if (type.IsValueType)
         {
-            generator.DeclareLocal(type);
-            generator.Emit(OpCodes.Ldloc_0);
+            // only there when the struct declares one, which then also has the field and property initializers
+            var declaredConstructor = type.GetConstructor(Type.EmptyTypes);
+            if (declaredConstructor == null)
+            {
+                generator.DeclareLocal(type);
+                generator.Emit(OpCodes.Ldloc_0);
+            }
+            else
+            {
+                generator.Emit(OpCodes.Newobj, declaredConstructor);
+            }
 
             // only need to box if the delegate isn't returning the value type
             if (type != delegateType)

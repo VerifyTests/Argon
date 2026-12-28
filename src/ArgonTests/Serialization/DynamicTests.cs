@@ -129,6 +129,48 @@ public class DynamicTests : TestFixtureBase
         Assert.Equal("Unable to find a default constructor to use for type System.Dynamic.DynamicObject. Path 'contributors', line 2, position 17.", exception.Message);
     }
 
+    // comments were an error, unlike in other objects
+    [Fact]
+    public void DeserializeWithComments()
+    {
+        const string json = """
+                            /*a*/{/*b*/
+                              //c
+                              "Int":/*d*/1/*e*/,/*f*/
+                              "Explicit":/*g*//*h*/true,
+                              /*i*/"ChildObject":/*j*/{/*k*/"Text":/*l*/"text"/*m*/}/*n*/,
+                              "text":/*o*/"value"/*p*/,
+                              "number":/*q*//*r*/2/*s*/,
+                              "nothing":/*t*/null,
+                              "list":/*u*/[1,2]/*v*/
+                            /*w*/}
+                            """;
+
+        var value = JsonConvert.DeserializeObject<TestDynamicObject>(json);
+
+        Assert.Equal(1, value.Int);
+        Assert.True(value.Explicit);
+        Assert.Equal("text", value.ChildObject.Text);
+        Assert.Equal(["text", "number", "nothing", "list"], value.Members.Keys);
+        Assert.Equal("value", value.Members["text"]);
+        Assert.Equal(2L, value.Members["number"]);
+        Assert.Null(value.Members["nothing"]);
+
+        // the same as without the comments
+        var withoutComments = JsonConvert.DeserializeObject<TestDynamicObject>("""{"list":[1,2]}""");
+        Assert.Equal(withoutComments.Members["list"].GetType(), value.Members["list"].GetType());
+        Assert.Equal("[1,2]", JsonConvert.SerializeObject(value.Members["list"]));
+    }
+
+    [Theory]
+    [InlineData("""{"a":/*b*/""")]
+    [InlineData("""{"a":""")]
+    public void DeserializeEndsAfterName(string json)
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<TestDynamicObject>(json));
+        Assert.StartsWith("Unexpected end when setting a's value. Path 'a', line 1, position ", exception.Message);
+    }
+
     public class DictionaryDynamicObject : DynamicObject
     {
         public IDictionary<string, object> Values { get; }
