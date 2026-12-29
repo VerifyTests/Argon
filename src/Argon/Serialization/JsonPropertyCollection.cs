@@ -12,6 +12,12 @@ public class JsonPropertyCollection : KeyedCollection<string, JsonProperty>
     readonly Type type;
     readonly List<JsonProperty> list;
 
+    // below this count, searching the list is usually as fast as a lookup or faster
+    const int minCountForLookup = 20;
+
+    // created by the first name that has no exact match, which can be on many threads at once
+    volatile IgnoreCaseLookup? ignoreCaseLookup;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="JsonPropertyCollection" /> class.
     /// </summary>
@@ -44,6 +50,36 @@ public class JsonPropertyCollection : KeyedCollection<string, JsonProperty>
     /// <returns>The key for the specified element.</returns>
     protected override string GetKeyForItem(JsonProperty item) =>
         item.PropertyName!;
+
+    /// <inheritdoc />
+    protected override void InsertItem(int index, JsonProperty item)
+    {
+        base.InsertItem(index, item);
+        item.inCollection = true;
+        ignoreCaseLookup = null;
+    }
+
+    /// <inheritdoc />
+    protected override void SetItem(int index, JsonProperty item)
+    {
+        base.SetItem(index, item);
+        item.inCollection = true;
+        ignoreCaseLookup = null;
+    }
+
+    /// <inheritdoc />
+    protected override void RemoveItem(int index)
+    {
+        base.RemoveItem(index);
+        ignoreCaseLookup = null;
+    }
+
+    /// <inheritdoc />
+    protected override void ClearItems()
+    {
+        base.ClearItems();
+        ignoreCaseLookup = null;
+    }
 
     /// <summary>
     /// Adds a <see cref="JsonProperty" /> object.
@@ -118,6 +154,12 @@ public class JsonPropertyCollection : KeyedCollection<string, JsonProperty>
             return propertyByName;
         }
 
+        if (list.Count >= minCountForLookup)
+        {
+            GetIgnoreCaseLookup().Properties.TryGetValue(name, out var match);
+            return match;
+        }
+
         foreach (var property in list)
         {
             if (string.Equals(name, property.PropertyName, StringComparison.OrdinalIgnoreCase))
@@ -127,6 +169,43 @@ public class JsonPropertyCollection : KeyedCollection<string, JsonProperty>
         }
 
         return null;
+    }
+
+    IgnoreCaseLookup GetIgnoreCaseLookup()
+    {
+        // read before the names, so that a rename while they are read makes the result out of date
+        var renameCount = JsonProperty.RenameCount;
+
+        var lookup = ignoreCaseLookup;
+        if (lookup != null &&
+            lookup.RenameCount == renameCount)
+        {
+            return lookup;
+        }
+
+        var properties = new Dictionary<string, JsonProperty>(list.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var property in list)
+        {
+            var name = property.PropertyName;
+
+            // the first of the names that only differ by case is the one to find
+            if (name != null &&
+                !properties.ContainsKey(name))
+            {
+                properties.Add(name, property);
+            }
+        }
+
+        lookup = new(properties, renameCount);
+        ignoreCaseLookup = lookup;
+        return lookup;
+    }
+
+    // not changed once it is created, since other threads can be reading it
+    sealed class IgnoreCaseLookup(Dictionary<string, JsonProperty> properties, int renameCount)
+    {
+        public Dictionary<string, JsonProperty> Properties { get; } = properties;
+        public int RenameCount { get; } = renameCount;
     }
 
     /// <summary>

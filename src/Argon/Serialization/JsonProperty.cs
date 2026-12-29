@@ -20,6 +20,16 @@ public class JsonProperty(
     string? name;
     internal bool skipNameEscape;
 
+    // set when a collection contains this property, since the collection looks properties up by name
+    internal bool inCollection;
+    static int renameCount;
+
+    /// <summary>
+    /// Goes up each time a property that is in a collection is renamed. A name can be changed at any
+    /// time, and by comparing this a collection knows that a lookup it made from the names is out of date.
+    /// </summary>
+    internal static int RenameCount => Volatile.Read(ref renameCount);
+
     // use to cache contract during deserialization
     internal JsonContract? PropertyContract { get; set; }
 
@@ -34,8 +44,13 @@ public class JsonProperty(
         get => name;
         set
         {
+            var renamed = inCollection && name != value;
             name = value;
             skipNameEscape = !JavaScriptUtils.ShouldEscapeJavaScriptString(name);
+            if (renamed)
+            {
+                Interlocked.Increment(ref renameCount);
+            }
         }
     }
 
