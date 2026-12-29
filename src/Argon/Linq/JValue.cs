@@ -861,6 +861,21 @@ public class JValue :
             return Convert.ToString(value, InvariantCulture)!.GetHashCode();
         }
 
+        // bytes are compared by content, and the hash of an array is that of the instance
+        if (value is byte[] bytes)
+        {
+            unchecked
+            {
+                var hashCode = 17;
+                foreach (var item in bytes)
+                {
+                    hashCode = (hashCode * 31) + item;
+                }
+
+                return hashCode;
+            }
+        }
+
         return value.GetHashCode();
     }
 

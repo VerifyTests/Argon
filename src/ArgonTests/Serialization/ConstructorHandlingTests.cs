@@ -376,4 +376,162 @@ public class ConstructorHandlingTests : TestFixtureBase
             return properties;
         }
     }
+
+    // the first constructor whose parameters are all properties was used, which lost the others
+    [Fact]
+    public void ImmutableStructUsesTheConstructorWithTheMostParameters()
+    {
+        const string json = """{"Start":1,"End":5}""";
+
+        var shortFirst = JsonConvert.DeserializeObject<ShortConstructorFirst>(json);
+        Assert.Equal(1, shortFirst.Start);
+        Assert.Equal(5, shortFirst.End);
+
+        var longFirst = JsonConvert.DeserializeObject<LongConstructorFirst>(json);
+        Assert.Equal(1, longFirst.Start);
+        Assert.Equal(5, longFirst.End);
+
+        var nullable = JsonConvert.DeserializeObject<List<ShortConstructorFirst?>>($"[{json},null]");
+        Assert.Equal(5, nullable[0]!.Value.End);
+        Assert.Null(nullable[1]);
+    }
+
+    public readonly struct ShortConstructorFirst
+    {
+        public ShortConstructorFirst(int start) :
+            this(start, start)
+        {
+        }
+
+        public ShortConstructorFirst(int start, int end)
+        {
+            Start = start;
+            End = end;
+        }
+
+        // not every parameter is a property
+        public ShortConstructorFirst(int start, int end, string other) :
+            this(start, end) =>
+            throw new(other);
+
+        public int Start { get; }
+        public int End { get; }
+    }
+
+    public readonly struct LongConstructorFirst
+    {
+        public LongConstructorFirst(int start, int end)
+        {
+            Start = start;
+            End = end;
+        }
+
+        public LongConstructorFirst(int start) :
+            this(start, start)
+        {
+        }
+
+        public int Start { get; }
+        public int End { get; }
+    }
+
+    // the parameterless constructor, which has the initializers, never ran
+    [Fact]
+    public void StructParameterlessConstructor()
+    {
+        var value = JsonConvert.DeserializeObject<StructWithInitializers>("""{"Set":1}""");
+        Assert.Equal(1, value.Set);
+        Assert.Equal(5, value.Initialized);
+        Assert.Equal("constructor", value.Text);
+
+        var items = JsonConvert.DeserializeObject<List<StructWithInitializers?>>("""[{},null,{"Initialized":6}]""");
+        Assert.Equal(5, items[0]!.Value.Initialized);
+        Assert.Null(items[1]);
+        Assert.Equal(6, items[2]!.Value.Initialized);
+
+        var dictionary = JsonConvert.DeserializeObject<Dictionary<string, StructWithInitializers>>("""{"a":{}}""");
+        Assert.Equal(5, dictionary["a"].Initialized);
+
+        var withoutConstructor = JsonConvert.DeserializeObject<StructWithoutConstructor>("{}");
+        Assert.Equal(0, withoutConstructor.Value);
+    }
+
+    public struct StructWithInitializers
+    {
+        public StructWithInitializers() =>
+            Text = "constructor";
+
+        public int Set { get; set; }
+        public int Initialized { get; set; } = 5;
+        public string Text { get; set; }
+    }
+
+    public struct StructWithoutConstructor
+    {
+        public int Value { get; set; }
+    }
+
+    // the settings for the items of a property were not used for the parameter that sets it
+    [Fact]
+    public void RecordPropertyItemConverter()
+    {
+        var value = new RecordWithItemConverter(
+            [
+                1,
+                255
+            ],
+            new()
+            {
+                {
+                    "a", 16
+                }
+            });
+
+        var json = JsonConvert.SerializeObject(value);
+        Assert.Equal("""{"Items":["0x1","0xFF"],"Map":{"a":"0x10"}}""", json);
+
+        var result = JsonConvert.DeserializeObject<RecordWithItemConverter>(json);
+        Assert.Equal([1, 255], result.Items);
+        Assert.Equal(16, result.Map["a"]);
+    }
+
+    public record RecordWithItemConverter(
+        [property: JsonProperty(ItemConverterType = typeof(HexItemConverter))]
+        List<int> Items,
+        [property: JsonProperty(ItemConverterType = typeof(HexItemConverter))]
+        Dictionary<string, int> Map);
+
+    public class HexItemConverter : JsonConverter<int>
+    {
+        public override void WriteJson(JsonWriter writer, int value, JsonSerializer serializer) =>
+            writer.WriteValue($"0x{value:X}");
+
+        public override int ReadJson(JsonReader reader, Type type, int existingValue, bool hasExisting, JsonSerializer serializer) =>
+            Convert.ToInt32(reader.StringValue, 16);
+    }
+
+    [Fact]
+    public void ConstructorParameterInheritsItemSettings()
+    {
+        var contract = (JsonObjectContract) new DefaultContractResolver().ResolveContract(typeof(RecordWithItemSettings));
+
+        var inherited = contract.CreatorParameters["Inherited"];
+        Assert.IsType<HexItemConverter>(inherited.ItemConverter);
+        Assert.True(inherited.ItemIsReference);
+        Assert.Equal(ReferenceLoopHandling.Serialize, inherited.ItemReferenceLoopHandling);
+        Assert.Equal(TypeNameHandling.All, inherited.ItemTypeNameHandling);
+
+        // those of the parameter itself come first
+        var specified = contract.CreatorParameters["Specified"];
+        Assert.False(specified.ItemIsReference);
+        Assert.Equal(ReferenceLoopHandling.Ignore, specified.ItemReferenceLoopHandling);
+        Assert.Equal(TypeNameHandling.None, specified.ItemTypeNameHandling);
+    }
+
+    public record RecordWithItemSettings(
+        [property: JsonProperty(ItemConverterType = typeof(HexItemConverter), ItemIsReference = true, ItemReferenceLoopHandling = ReferenceLoopHandling.Serialize, ItemTypeNameHandling = TypeNameHandling.All)]
+        List<int> Inherited,
+        [property: JsonProperty(ItemIsReference = true, ItemReferenceLoopHandling = ReferenceLoopHandling.Serialize, ItemTypeNameHandling = TypeNameHandling.All)]
+        [param: JsonProperty(ItemIsReference = false, ItemReferenceLoopHandling = ReferenceLoopHandling.Ignore, ItemTypeNameHandling = TypeNameHandling.None)]
+        List<int> Specified);
 }

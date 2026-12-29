@@ -77,11 +77,23 @@ public class RegexConverter :
 
                 var options = MiscellaneousUtils.GetRegexOptions(optionsText);
 
-                return new Regex(patternText.ToString(), options);
+                return CreateRegex(reader, patternText.ToString(), options);
             }
         }
 
         throw JsonSerializationException.Create(reader, "Regex pattern must be enclosed by slashes.");
+    }
+
+    static Regex CreateRegex(JsonReader reader, [StringSyntax(StringSyntaxAttribute.Regex)] string pattern, RegexOptions options)
+    {
+        try
+        {
+            return new(pattern, options);
+        }
+        catch (ArgumentException exception)
+        {
+            throw reader.CreateConvertException(typeof(Regex), pattern, exception);
+        }
     }
 
     static Regex ReadRegexObject(JsonReader reader, JsonSerializer serializer)
@@ -97,14 +109,20 @@ public class RegexConverter :
                 case JsonToken.PropertyName:
                     var propertyName = reader.Value!.ToString();
 
-                    if (!reader.Read())
+                    // a comment has a value too, which is not the pattern
+                    if (!reader.ReadAndMoveToContent())
                     {
                         throw JsonSerializationException.Create(reader, "Unexpected end when reading Regex.");
                     }
 
                     if (string.Equals(propertyName, patternName, StringComparison.OrdinalIgnoreCase))
                     {
-                        pattern = (string?)reader.Value;
+                        pattern = reader.Value as string;
+                        if (pattern == null &&
+                            reader.TokenType != JsonToken.Null)
+                        {
+                            throw JsonSerializationException.Create(reader, $"Unexpected token {reader.TokenType} when parsing a Regex. Expected a string.");
+                        }
                     }
                     else if (string.Equals(propertyName, optionsName, StringComparison.OrdinalIgnoreCase))
                     {
@@ -123,7 +141,7 @@ public class RegexConverter :
                         throw JsonSerializationException.Create(reader, "Error deserializing Regex. No pattern found.");
                     }
 
-                    return new(pattern, options ?? RegexOptions.None);
+                    return CreateRegex(reader, pattern, options ?? RegexOptions.None);
             }
         }
 

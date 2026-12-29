@@ -30,6 +30,33 @@ public class JTokenEqualityComparerTests : TestFixtureBase
         Assert.Contains(stringValue, set);
     }
 
+    // equal bytes had the hash of the array instance
+    [Fact]
+    public void BytesHashConsistently()
+    {
+        var comparer = JToken.EqualityComparer;
+
+        JToken Create(params byte[] bytes) =>
+            new JObject
+            {
+                ["a"] = new JArray(new JValue(bytes))
+            };
+
+        Assert.True(comparer.Equals(Create(1, 2, 3), Create(1, 2, 3)));
+        Assert.Equal(comparer.GetHashCode(Create(1, 2, 3)), comparer.GetHashCode(Create(1, 2, 3)));
+        Assert.Equal(comparer.GetHashCode(Create()), comparer.GetHashCode(Create()));
+
+        Assert.NotEqual(comparer.GetHashCode(Create(1, 2, 3)), comparer.GetHashCode(Create(3, 2, 1)));
+        Assert.NotEqual(comparer.GetHashCode(Create(1, 2, 3)), comparer.GetHashCode(Create(1, 2, 3, 0)));
+
+        var set = new HashSet<JToken>(comparer)
+        {
+            Create(1, 2, 3)
+        };
+        Assert.Contains(Create(1, 2, 3), set);
+        Assert.DoesNotContain(Create(1, 2, 4), set);
+    }
+
     [Fact]
     public void CompareEmptyProperties()
     {

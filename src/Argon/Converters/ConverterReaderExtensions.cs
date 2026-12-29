@@ -18,4 +18,21 @@ static class ConverterReaderExtensions
 
         throw JsonSerializationException.Create(reader, $"Unexpected token {reader.TokenType} when parsing a {targetType.Name}. Expected a string.");
     }
+
+    // Converts text, throwing a JsonSerializationException that carries the JSON path/line info when
+    // it is not valid for the type. What the convert method throws has no context.
+    public static T ConvertString<T>(this JsonReader reader, Type targetType, string value, Func<string, T> convert)
+    {
+        try
+        {
+            return convert(value);
+        }
+        catch (Exception exception)
+        {
+            throw reader.CreateConvertException(targetType, value, exception);
+        }
+    }
+
+    public static JsonSerializationException CreateConvertException(this JsonReader reader, Type targetType, object value, Exception exception) =>
+        JsonSerializationException.Create(reader, $"Error converting value {MiscellaneousUtils.ToString(value)} to type '{targetType}'.", exception);
 }

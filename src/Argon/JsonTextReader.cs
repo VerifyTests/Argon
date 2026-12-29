@@ -82,6 +82,19 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
         ParseReadString(quote, readType);
     }
 
+    byte[] ParseBase64()
+    {
+        try
+        {
+            return Convert.FromBase64CharArray(stringReference.Chars, stringReference.StartIndex, stringReference.Length);
+        }
+        catch (FormatException exception)
+        {
+            SetToken(stringReference.ToString());
+            throw CreateInvalidBase64Exception(exception);
+        }
+    }
+
     void ParseReadString(char quote, ReadType readType)
     {
         SetPostValueState(true);
@@ -101,7 +114,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                 }
                 else
                 {
-                    data = Convert.FromBase64CharArray(stringReference.Chars, stringReference.StartIndex, stringReference.Length);
+                    data = ParseBase64();
                 }
 
                 SetToken(data);

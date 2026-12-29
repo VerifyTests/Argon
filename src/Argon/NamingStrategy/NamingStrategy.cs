@@ -95,6 +95,45 @@ public abstract class NamingStrategy
     /// </summary>
     protected abstract string ResolvePropertyName(string name);
 
+    // the enum names of a strategy with its own state, which others that are equal to it can't use
+    internal ThreadSafeStore<(Type EnumType, bool OverrideSpecifiedNames), EnumInfo>? enumValuesAndNames;
+
+    // 0 when not known yet, since a nullable bool is not written in one go
+    int ownState;
+
+    /// <summary>
+    /// Whether a type derived from this one has state that <see cref="Equals(object)" /> does not compare,
+    /// so that strategies that are equal can still resolve a name differently.
+    /// </summary>
+    internal bool HasOwnState
+    {
+        get
+        {
+            if (ownState == 0)
+            {
+                ownState = FindOwnState() ? 1 : 2;
+            }
+
+            return ownState == 1;
+        }
+    }
+
+    [UnconditionalSuppressMessage("TrimAnalysis", "IL2075", Justification = "Serialization is not supported with trimming")]
+    bool FindOwnState()
+    {
+        // a type that overrides Equals takes care of its own state, and that of its base types
+        var equalsType = ((Func<object?, bool>) Equals).Method.DeclaringType;
+        for (var type = GetType(); type != equalsType; type = type.BaseType!)
+        {
+            if (type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).Length > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Hash code calculation
     /// </summary>

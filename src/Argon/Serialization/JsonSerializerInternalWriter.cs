@@ -190,7 +190,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
 
         if (converter is {CanWrite: true})
         {
-            SerializeConvertible(writer, converter, value, valueContract, containerContract, containerProperty);
+            SerializeConvertible(writer, converter, value, valueContract, member, containerContract, containerProperty);
             return;
         }
 
@@ -659,15 +659,15 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
 
     [RequiresUnreferencedCode(MiscellaneousUtils.TrimWarning)]
     [RequiresDynamicCode(MiscellaneousUtils.AotWarning)]
-    void SerializeConvertible(JsonWriter writer, JsonConverter converter, object value, JsonContract contract, JsonContainerContract? collectionContract, JsonProperty? containerProperty)
+    void SerializeConvertible(JsonWriter writer, JsonConverter converter, object value, JsonContract contract, JsonProperty? member, JsonContainerContract? collectionContract, JsonProperty? containerProperty)
     {
-        if (ShouldWriteReference(value, null, contract, collectionContract, containerProperty))
+        if (ShouldWriteReference(value, member, contract, collectionContract, containerProperty))
         {
             WriteReference(writer, value);
             return;
         }
 
-        if (!CheckForCircularReference(writer, value, null, contract, collectionContract, containerProperty))
+        if (!CheckForCircularReference(writer, value, member, contract, collectionContract, containerProperty))
         {
             return;
         }
@@ -1056,9 +1056,9 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
 
         WriteObjectStart(writer, underlying, contract, member, collectionContract, containerProperty);
 
-        contract.ItemContract ??= Serializer.ContractResolver.ResolveContract(contract.DictionaryValueType ?? typeof(object));
+        contract.ItemContract ??= Serializer.ResolveContract(contract.DictionaryValueType ?? typeof(object));
 
-        var keyContract = contract.KeyContract ??= Serializer.ContractResolver.ResolveContract(contract.DictionaryKeyType ?? typeof(object));
+        var keyContract = contract.KeyContract ??= Serializer.ResolveContract(contract.DictionaryKeyType ?? typeof(object));
 
         static IEnumerable<DictionaryEntry> Items(IDictionary values)
         {

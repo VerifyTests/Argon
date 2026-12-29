@@ -15,6 +15,21 @@ static class EnumUtils
 
     static readonly ThreadSafeStore<EnumKey, EnumInfo> valuesAndNamesPerEnum = new(InitializeValuesAndNames);
 
+    static EnumInfo GetValuesAndNames(Type enumType, NamingStrategy? namingStrategy)
+    {
+        if (namingStrategy is not {HasOwnState: true})
+        {
+            return valuesAndNamesPerEnum.Get(new(enumType, namingStrategy));
+        }
+
+        // kept on the strategy so that they go away with it, since one can be created for each call
+        var store = namingStrategy.enumValuesAndNames ??= CreateStore(namingStrategy);
+        return store.Get((enumType, namingStrategy.OverrideSpecifiedNames));
+    }
+
+    static ThreadSafeStore<(Type EnumType, bool OverrideSpecifiedNames), EnumInfo> CreateStore(NamingStrategy namingStrategy) =>
+        new(key => InitializeValuesAndNames(new(key.EnumType, namingStrategy)));
+
     [UnconditionalSuppressMessage("TrimAnalysis", "IL2075", Justification = "Enum fields are not trimmed")]
     static EnumInfo InitializeValuesAndNames(EnumKey key)
     {
@@ -36,15 +51,20 @@ static class EnumUtils
                 .SingleOrDefault();
             var hasSpecifiedName = specifiedName != null;
             var resolvedName = specifiedName ?? name;
+            if (key.NamingStrategy != null)
+            {
+                resolvedName = key.NamingStrategy.GetPropertyName(resolvedName, hasSpecifiedName);
+            }
 
-            if (Array.IndexOf(resolvedNames, resolvedName, 0, i) != -1)
+            // the same name for the same value still reads back as that value
+            var existing = Array.IndexOf(resolvedNames, resolvedName, 0, i);
+            if (existing != -1 &&
+                values[existing] != values[i])
             {
                 throw new InvalidOperationException($"Enum name '{resolvedName}' already exists on enum '{enumType.Name}'.");
             }
 
-            resolvedNames[i] = key.NamingStrategy == null
-                ? resolvedName
-                : key.NamingStrategy.GetPropertyName(resolvedName, hasSpecifiedName);
+            resolvedNames[i] = resolvedName;
         }
 
         var isFlags = enumType.IsDefined(typeof(FlagsAttribute), false);
@@ -54,7 +74,7 @@ static class EnumUtils
 
     public static bool TryToString(Type enumType, object value, NamingStrategy? namingStrategy, [NotNullWhen(true)] out string? name)
     {
-        var enumInfo = valuesAndNamesPerEnum.Get(new(enumType, namingStrategy));
+        var enumInfo = GetValuesAndNames(enumType, namingStrategy);
         var v = ToUInt64(value, enumInfo.TypeCode);
 
         if (enumInfo.IsFlags)
@@ -177,7 +197,7 @@ static class EnumUtils
             throw new ArgumentException("Type provided must be an Enum.", nameof(enumType));
         }
 
-        var entry = valuesAndNamesPerEnum.Get(new(enumType, namingStrategy));
+        var entry = GetValuesAndNames(enumType, namingStrategy);
         var enumNames = entry.Names;
         var resolvedNames = entry.ResolvedNames;
         var enumValues = entry.Values;

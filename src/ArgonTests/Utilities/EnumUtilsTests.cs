@@ -6,6 +6,233 @@ using TestCaseSource = Xunit.MemberDataAttribute;
 
 public class EnumUtilsTests : TestFixtureBase
 {
+    // the name before the naming strategy was compared with the names after it, so that a name used
+    // twice was either missed, and read back as the wrong value, or found where there was none
+    [Theory]
+    [InlineData(typeof(SpecifiedThenCased), "bar")]
+    [InlineData(typeof(CasedThenSpecified), "bar")]
+    [InlineData(typeof(DifferByCase), "value")]
+    public void SameNameAfterNamingStrategy(Type enumType, string name)
+    {
+        var value = Enum.GetValues(enumType).GetValue(0)!;
+
+        var exception = Assert.Throws<InvalidOperationException>(() => EnumUtils.TryToString(enumType, value, new CamelCaseNamingStrategy(), out _));
+        Assert.Equal($"Enum name '{name}' already exists on enum '{enumType.Name}'.", exception.Message);
+
+        // the names are different without the strategy
+        Assert.True(EnumUtils.TryToString(enumType, value, null, out var text));
+        Assert.Equal(value, EnumUtils.ParseEnum(enumType, null, text, true));
+    }
+
+    public enum SpecifiedThenCased
+    {
+        [EnumMember(Value = "bar")]
+        Baz,
+        Bar
+    }
+
+    public enum CasedThenSpecified
+    {
+        Bar,
+
+        [EnumMember(Value = "bar")]
+        Baz
+    }
+
+    public enum DifferByCase
+    {
+        value,
+        Value
+    }
+
+    [Fact]
+    public void SameNameForTheSameValueAfterNamingStrategy()
+    {
+        var strategy = new CamelCaseNamingStrategy();
+
+        Assert.True(EnumUtils.TryToString(typeof(AliasDifferByCase), AliasDifferByCase.One, strategy, out var name));
+        Assert.Equal("one", name);
+        Assert.Equal(AliasDifferByCase.One, EnumUtils.ParseEnum(typeof(AliasDifferByCase), strategy, name, true));
+        Assert.Equal(AliasDifferByCase.Two, EnumUtils.ParseEnum(typeof(AliasDifferByCase), strategy, "two", true));
+    }
+
+    public enum AliasDifferByCase
+    {
+        One = 1,
+        one = 1,
+        Two = 2
+    }
+
+    [Fact]
+    public void NamingStrategyThatGivesTheNameOfAnotherMember()
+    {
+        var strategy = new NextMemberNamingStrategy();
+
+        foreach (var value in new[]
+                 {
+                     Shifted.First,
+                     Shifted.Second,
+                     Shifted.Third
+                 })
+        {
+            Assert.True(EnumUtils.TryToString(typeof(Shifted), value, strategy, out var name));
+            Assert.Equal(value, EnumUtils.ParseEnum(typeof(Shifted), strategy, name, true));
+        }
+    }
+
+    enum Shifted
+    {
+        First,
+        Second,
+        Third
+    }
+
+    class NextMemberNamingStrategy : NamingStrategy
+    {
+        protected override string ResolvePropertyName(string name)
+        {
+            switch (name)
+            {
+                case "First":
+                    return "Second";
+                case "Second":
+                    return "Third";
+                default:
+                    return "Fourth";
+            }
+        }
+    }
+
+    // strategies of the same type are equal, which shared the names of the first one
+    [Fact]
+    public void NamingStrategiesWithDifferentState()
+    {
+        foreach (var prefix in new[]
+                 {
+                     "a_",
+                     "b_",
+                     "a_"
+                 })
+        {
+            var converter = new StringEnumConverter(new PrefixNamingStrategy(prefix));
+
+            var json = JsonConvert.SerializeObject(DayOfWeek.Monday, converter);
+            Assert.Equal($"\"{prefix}Monday\"", json);
+            Assert.Equal(DayOfWeek.Monday, JsonConvert.DeserializeObject<DayOfWeek>(json, converter));
+        }
+    }
+
+    [Fact]
+    public void NamingStrategyWithStateInABaseClass()
+    {
+        Assert.True(EnumUtils.TryToString(typeof(DayOfWeek), DayOfWeek.Monday, new DerivedPrefixNamingStrategy("c_"), out var name));
+        Assert.Equal("c_Monday", name);
+        Assert.True(EnumUtils.TryToString(typeof(DayOfWeek), DayOfWeek.Monday, new DerivedPrefixNamingStrategy("d_"), out name));
+        Assert.Equal("d_Monday", name);
+    }
+
+    class PrefixNamingStrategy(string prefix) : NamingStrategy
+    {
+        protected override string ResolvePropertyName(string name) =>
+            prefix + name;
+    }
+
+    class DerivedPrefixNamingStrategy(string prefix) : PrefixNamingStrategy(prefix);
+
+    // the names are only resolved once for strategies that always give the same ones
+    [Fact]
+    public void NamingStrategyNamesAreReused()
+    {
+        CountingNamingStrategy.Count = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(EnumUtils.TryToString(typeof(Shifted), Shifted.First, new CountingNamingStrategy(), out _));
+        }
+
+        Assert.Equal(3, CountingNamingStrategy.Count);
+
+        var withState = new CountingWithStateNamingStrategy();
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(EnumUtils.TryToString(typeof(Shifted), Shifted.First, withState, out _));
+        }
+
+        Assert.Equal(3, withState.Count);
+    }
+
+    [Fact]
+    public void NamingStrategyThatOverridesEquals()
+    {
+        ComparedNamingStrategy.Count = 0;
+        foreach (var prefix in new[]
+                 {
+                     "a_",
+                     "b_",
+                     "a_",
+                     "b_"
+                 })
+        {
+            Assert.True(EnumUtils.TryToString(typeof(Shifted), Shifted.First, new ComparedNamingStrategy(prefix), out var name));
+            Assert.Equal($"{prefix}First", name);
+        }
+
+        Assert.Equal(6, ComparedNamingStrategy.Count);
+    }
+
+    class ComparedNamingStrategy(string prefix) : NamingStrategy
+    {
+        public static int Count;
+
+        readonly string prefix = prefix;
+
+        protected override string ResolvePropertyName(string name)
+        {
+            Count++;
+            return prefix + name;
+        }
+
+        public override bool Equals(object obj) =>
+            base.Equals(obj) &&
+            prefix == ((ComparedNamingStrategy) obj).prefix;
+
+        public override int GetHashCode() =>
+            base.GetHashCode() ^ prefix.GetHashCode();
+    }
+
+    [Fact]
+    public void NamingStrategySettingsOfAStrategyWithState()
+    {
+        var strategy = new PrefixNamingStrategy("a_");
+        Assert.True(EnumUtils.TryToString(typeof(SpecifiedThenCased), SpecifiedThenCased.Baz, strategy, out var name));
+        Assert.Equal("bar", name);
+
+        strategy.OverrideSpecifiedNames = true;
+        Assert.True(EnumUtils.TryToString(typeof(SpecifiedThenCased), SpecifiedThenCased.Baz, strategy, out name));
+        Assert.Equal("a_bar", name);
+    }
+
+    class CountingNamingStrategy : NamingStrategy
+    {
+        public static int Count;
+
+        protected override string ResolvePropertyName(string name)
+        {
+            Count++;
+            return name;
+        }
+    }
+
+    class CountingWithStateNamingStrategy : NamingStrategy
+    {
+        public int Count;
+
+        protected override string ResolvePropertyName(string name)
+        {
+            Count++;
+            return name;
+        }
+    }
+
     [Theory]
     [TestCaseSource(nameof(Parse_TestData))]
     public void Parse(string value, object expected)

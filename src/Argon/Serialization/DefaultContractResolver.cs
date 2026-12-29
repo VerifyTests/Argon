@@ -248,12 +248,15 @@ public class DefaultContractResolver : IContractResolver
         throw new JsonException("Multiple constructors with the JsonConstructorAttribute.");
     }
 
+    // of the constructors that match, the one with the most parameters sets the most properties
     static bool TryGetImmutableConstructor(Type type, JsonPropertyCollection memberProperties, [NotNullWhen(true)] out ConstructorInfo? constructor)
     {
+        constructor = null;
+        var parameterCount = 0;
         foreach (var constructorItem in type.GetConstructors())
         {
             var parameters = constructorItem.GetParameters();
-            if (parameters.Length <= 0)
+            if (parameters.Length <= parameterCount)
             {
                 continue;
             }
@@ -275,12 +278,11 @@ public class DefaultContractResolver : IContractResolver
             if (allParametersMatch)
             {
                 constructor = constructorItem;
-                return true;
+                parameterCount = parameters.Length;
             }
         }
 
-        constructor = null;
-        return false;
+        return constructor != null;
     }
 
     static ConstructorInfo? GetParameterizedConstructor(Type type)
@@ -414,6 +416,10 @@ public class DefaultContractResolver : IContractResolver
             property.ReferenceLoopHandling ??= matchingMemberProperty.ReferenceLoopHandling;
             property.ObjectCreationHandling ??= matchingMemberProperty.ObjectCreationHandling;
             property.TypeNameHandling ??= matchingMemberProperty.TypeNameHandling;
+            property.ItemConverter ??= matchingMemberProperty.ItemConverter;
+            property.ItemIsReference ??= matchingMemberProperty.ItemIsReference;
+            property.ItemReferenceLoopHandling ??= matchingMemberProperty.ItemReferenceLoopHandling;
+            property.ItemTypeNameHandling ??= matchingMemberProperty.ItemTypeNameHandling;
         }
 
         return property;

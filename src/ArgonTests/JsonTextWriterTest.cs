@@ -106,6 +106,56 @@ public class JsonTextWriterTest : TestFixtureBase
         Assert.Contains("/*hello*/", stringWriter.ToString());
     }
 
+    // text that has the end of a comment in it is written as line comments. A carriage return also ends
+    // one of those, and what came after it was written as JSON.
+    [Theory]
+    [InlineData("a */\r99,", "a */", "99,")]
+    [InlineData("a */\n99,", "a */", "99,")]
+    [InlineData("a */\r\n99,", "a */", "99,")]
+    [InlineData("\ra */\r\r\n\n99,\r", "", "a */", "", "", "99,", "")]
+    [InlineData("*/", "*/")]
+    public void CommentWithEndOfCommentInside(string text, params string[] lines)
+    {
+        foreach (var span in new[]
+                 {
+                     true,
+                     false
+                 })
+        {
+            var stringWriter = new StringWriter();
+            using (var writer = new JsonTextWriter(stringWriter))
+            {
+                writer.WriteStartArray();
+                if (span)
+                {
+                    writer.WriteComment(text.AsSpan());
+                }
+                else
+                {
+                    writer.WriteComment(text);
+                }
+
+                writer.WriteValue(1);
+                writer.WriteEndArray();
+            }
+
+            var json = stringWriter.ToString();
+            Assert.Equal("[1]", JToken.Parse(json).ToString(Argon.Formatting.None));
+
+            var reader = new JsonTextReader(new StringReader(json));
+            var comments = new List<string>();
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonToken.Comment)
+                {
+                    comments.Add((string) reader.Value);
+                }
+            }
+
+            Assert.Equal(lines, comments);
+        }
+    }
+
     [Fact]
     public void WritesSpanWhitespace()
     {

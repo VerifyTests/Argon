@@ -730,10 +730,10 @@ public class JsonTextWriter : JsonWriter
         writer.Write("*/");
     }
 
-    // each line must be emitted separately
+    // each line must be emitted separately, for every line ending that the reader ends a comment at
     void WriteLineComments(string text)
     {
-        foreach (var line in text.Split('\n'))
+        foreach (var line in text.Split(["\r\n", "\r", "\n"], StringSplitOptions.None))
         {
             writer.Write("//");
             writer.Write(line);
