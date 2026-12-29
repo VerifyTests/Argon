@@ -1056,7 +1056,7 @@ public class XmlNodeConverter :
         // round-trip. The namespace is not compared, since the item can declare its own prefix.
         var localName = XmlUtils.GetLocalName(EncodeName(propertyName));
 
-        if (currentNode.ChildNodes.LastOrDefault() is IXmlElement element &&
+        if (currentNode.LastChild is IXmlElement element &&
             element.LocalName == localName)
         {
             AddJsonArrayAttribute(element, document);

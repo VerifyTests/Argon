@@ -3639,6 +3639,56 @@ public class XmlNodeConverterTest : TestFixtureBase
         Assert.Equal(expected, JsonXmlConvert.SerializeXNode(xDocument, Formatting.None, true));
     }
 
+    // the attribute goes on the element that was just added, whatever is around it
+    [Fact]
+    public void ArrayAttributeAmongManySiblings()
+    {
+        var properties = new List<string>();
+        var elements = new List<string>();
+        const string marked = """ json:Array="true" xmlns:json="http://james.newtonking.com/projects/json">""";
+        for (var i = 0; i < 50; i++)
+        {
+            properties.Add($$"""
+                             "a{{i}}":["1"],"b{{i}}":["2","3"],"c{{i}}":"4","d{{i}}":[["5"]],"e{{i}}":[{"f":["6"]}]
+                             """);
+            elements.Add($"<a{i}{marked}1</a{i}><b{i}>2</b{i}><b{i}>3</b{i}><c{i}>4</c{i}><d{i}{marked}<d{i} json:Array=\"true\">5</d{i}></d{i}><e{i}{marked}<f json:Array=\"true\">6</f></e{i}>");
+        }
+
+        // the same name again, before and after a value that is not in an array
+        properties.Add("""
+                       "a0":["7"],"c0":["8"],"c0":"9"
+                       """);
+        elements.Add($"<a0{marked}7</a0><c0{marked}8</c0><c0>9</c0>");
+
+        var json = $$$"""{"root":{{{{string.Join(",", properties)}}}}}""";
+        var expected = WithoutDeclarations($"<root>{string.Concat(elements)}</root>");
+
+        var document = JsonXmlConvert.DeserializeXmlNode(json, null, true)!;
+        Assert.Equal(expected, WithoutDeclarations(document.OuterXml));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(json, null, true)!;
+        Assert.Equal(expected, WithoutDeclarations(xDocument.ToString()));
+
+        // where the prefix is declared is not the same for both
+        static string WithoutDeclarations(string xml)
+        {
+            var root = XElement.Parse(xml);
+            root.DescendantsAndSelf().Attributes().Where(_ => _.IsNamespaceDeclaration).Remove();
+            return root.ToString();
+        }
+    }
+
+    // the only item of an array is not always an element
+    [Theory]
+    [InlineData("""{"root":{"a":"1","#text":["2"]}}""", "<root><a>1</a>2</root>")]
+    [InlineData("""{"root":{"a":"1","#cdata-section":["2"]}}""", "<root><a>1</a><![CDATA[2]]></root>")]
+    [InlineData("""{"root":{"a":"1","a":[]}}""", "<root><a>1</a></root>")]
+    public void ArrayWithoutAnElementIsNotMarked(string json, string expected)
+    {
+        Assert.Equal(expected, JsonXmlConvert.DeserializeXmlNode(json, null, true)!.OuterXml);
+        Assert.Equal(expected, JsonXmlConvert.DeserializeXNode(json, null, true)!.ToString(SaveOptions.DisableFormatting));
+    }
+
     [Fact]
     public void OmitRootObjectKeepsRootArrayAttributeAndComments()
     {

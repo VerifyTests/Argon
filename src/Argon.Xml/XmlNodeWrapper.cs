@@ -37,6 +37,20 @@
         }
     }
 
+    public IXmlNode? LastChild
+    {
+        get
+        {
+            var child = node.LastChild;
+            if (child == null)
+            {
+                return null;
+            }
+
+            return WrapNode(child);
+        }
+    }
+
     internal static IXmlNode WrapNode(XmlNode node)
     {
         switch (node.NodeType)
