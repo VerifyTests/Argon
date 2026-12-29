@@ -479,16 +479,29 @@ public class JsonSerializer
     /// into an instance of the specified type.
     /// </summary>
     [DebuggerStepThrough]
-    public object Deserialize(TextReader reader, Type type) =>
-        Deserialize(new JsonTextReader(reader), type);
+    public object Deserialize(TextReader reader, Type type)
+    {
+        using var jsonReader = CreateReader(reader);
+        return Deserialize(jsonReader, type);
+    }
 
     /// <summary>
     /// Deserializes the JSON structure contained by the specified <see cref="TextReader" />
     /// into an instance of the specified type.
     /// </summary>
     [DebuggerStepThrough]
-    public object? TryDeserialize(TextReader reader, Type type) =>
-        TryDeserialize(new JsonTextReader(reader), type);
+    public object? TryDeserialize(TextReader reader, Type type)
+    {
+        using var jsonReader = CreateReader(reader);
+        return TryDeserialize(jsonReader, type);
+    }
+
+    // Disposing it returns its buffers to the pool. The TextReader belongs to the caller, so it is left open.
+    static JsonTextReader CreateReader(TextReader reader) =>
+        new(reader)
+        {
+            CloseInput = false
+        };
 
     /// <summary>
     /// Deserializes the JSON structure contained by the specified <see cref="JsonReader" />
