@@ -563,12 +563,10 @@ public class JValueTests : TestFixtureBase
         byte[] bytes;
         using (var ms = new MemoryStream())
         {
-            using (TextWriter tw = new StreamWriter(ms))
-            {
-                JsonSerializer.Create().Serialize(tw, obj);
-                tw.Flush();
-                bytes = ms.ToArray();
-            }
+            using TextWriter tw = new StreamWriter(ms);
+            JsonSerializer.Create().Serialize(tw, obj);
+            tw.Flush();
+            bytes = ms.ToArray();
         }
 
         dynamic o = JObject.Parse(Encoding.UTF8.GetString(bytes));
