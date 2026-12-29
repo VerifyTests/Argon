@@ -11,7 +11,7 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NodaTime" Version="3.3.9" />
     <PackageVersion Include="Polyfill" Version="12.2.0" />
-    <PackageVersion Include="ProjectDefaults" Version="1.0.196" />
+    <PackageVersion Include="ProjectDefaults" Version="1.0.197" />
     <PackageVersion Include="Squash" Version="2.2.0" />
     <PackageVersion Include="StringSyntaxAttributeAnalyzer" Version="1.7.2" />
     <PackageVersion Include="ProjectFiles" Version="1.8.2" />
