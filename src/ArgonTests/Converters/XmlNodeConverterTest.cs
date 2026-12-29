@@ -3534,19 +3534,17 @@ public class XmlNodeConverterTest : TestFixtureBase
             Assert.Equal("""{"Document":{"Value":{"@foo":"bar","#text":"2001-01-01T11:11:11"}}}""", json.ToString());
         }
 
-        using (var stringReader = new StringReader(json.ToString()))
-        using (var jsonReader = new JsonTextReader(stringReader))
-        {
-            var document = serializer.Deserialize<XDocument>(jsonReader);
+        using var stringReader = new StringReader(json.ToString());
+        using var jsonReader = new JsonTextReader(stringReader);
+        var document = serializer.Deserialize<XDocument>(jsonReader);
 
-            XUnitAssert.AreEqualNormalized(
-                """
-                <Document>
-                  <Value foo="bar">2001-01-01T11:11:11</Value>
-                </Document>
-                """,
-                document.ToString());
-        }
+        XUnitAssert.AreEqualNormalized(
+            """
+            <Document>
+              <Value foo="bar">2001-01-01T11:11:11</Value>
+            </Document>
+            """,
+            document.ToString());
     }
 
     [Fact]
