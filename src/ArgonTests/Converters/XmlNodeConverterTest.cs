@@ -3647,4 +3647,181 @@ public class XmlNodeConverterTest : TestFixtureBase
 
         Assert.Equal("""/*a*//*b*/[{"a":"1"}]""", JsonXmlConvert.SerializeXmlNode(document, Formatting.None, true));
     }
+
+    // the name used to group an element ignored the namespaces it declares itself, so its prefix
+    // was lost or the same property was written twice
+    [Theory]
+    [InlineData(
+        "<root><p:a xmlns:p='u'>1</p:a><p:a xmlns:p='u'>2</p:a></root>",
+        """{"root":{"p:a":[{"@xmlns:p":"u","#text":"1"},{"@xmlns:p":"u","#text":"2"}]}}""")]
+    [InlineData(
+        "<root xmlns:p='u1'><p:a>1</p:a><p:a xmlns:p='u2'>2</p:a></root>",
+        """{"root":{"@xmlns:p":"u1","p:a":["1",{"@xmlns:p":"u2","#text":"2"}]}}""")]
+    [InlineData(
+        "<root><b>1</b><p:a xmlns:p='u'>2</p:a><p:a xmlns:p='u'>3</p:a></root>",
+        """{"root":{"b":"1","p:a":[{"@xmlns:p":"u","#text":"2"},{"@xmlns:p":"u","#text":"3"}]}}""")]
+    [InlineData(
+        "<root xmlns:p='u' xmlns:q='v'><p:a xmlns:x='u'>1</p:a><q:a xmlns:x='v'>2</q:a></root>",
+        """{"root":{"@xmlns:p":"u","@xmlns:q":"v","x:a":[{"@xmlns:x":"u","#text":"1"},{"@xmlns:x":"v","#text":"2"}]}}""")]
+    public void SiblingsDeclaringNamespacesRoundTrip(string xml, string expected)
+    {
+        var names = XDocument.Parse(xml).Descendants().Select(_ => _.Name).ToList();
+
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+
+        document = JsonXmlConvert.DeserializeXmlNode(expected);
+        Assert.Equal(names, XDocument.Parse(document.OuterXml).Descendants().Select(_ => _.Name));
+
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(XDocument.Parse(xml)));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(expected);
+        Assert.Equal(names, xDocument.Descendants().Select(_ => _.Name));
+    }
+
+    // these prefixes are declared by the parent, and were already written correctly
+    [Theory]
+    [InlineData(
+        "<root xmlns:p='u'><a xmlns='u'>1</a><a xmlns='u'>2</a></root>",
+        """{"root":{"@xmlns:p":"u","p:a":[{"@xmlns":"u","#text":"1"},{"@xmlns":"u","#text":"2"}]}}""")]
+    [InlineData(
+        "<root xmlns='u'><a>1</a><a xmlns:x='u'>2</a></root>",
+        """{"root":{"@xmlns":"u","a":["1",{"@xmlns:x":"u","#text":"2"}]}}""")]
+    [InlineData(
+        "<root xmlns:p='u'><a xmlns='u' json:Array='true' xmlns:json='http://james.newtonking.com/projects/json'>1</a><b>2</b></root>",
+        """{"root":{"@xmlns:p":"u","p:a":[{"@xmlns":"u","#text":"1"}],"b":"2"}}""")]
+    public void SiblingsRedeclaringANamespaceKeepTheirName(string xml, string expected)
+    {
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(XDocument.Parse(xml)));
+    }
+
+    // only XmlDocument treats the default namespace as one that can name an element
+    [Theory]
+    [InlineData(
+        "<root xmlns:p='u'><a xmlns='u'>1</a><b>2</b></root>",
+        """{"root":{"@xmlns:p":"u","a":{"@xmlns":"u","#text":"1"},"b":"2"}}""",
+        """{"root":{"@xmlns:p":"u","p:a":{"@xmlns":"u","#text":"1"},"b":"2"}}""")]
+    [InlineData(
+        "<root xmlns:p='u'><a xmlns='u'>1</a><a>2</a></root>",
+        """{"root":{"@xmlns:p":"u","a":[{"@xmlns":"u","#text":"1"},"2"]}}""",
+        """{"root":{"@xmlns:p":"u","p:a":{"@xmlns":"u","#text":"1"},"a":"2"}}""")]
+    public void SiblingRedeclaringANamespaceAsTheDefault(string xml, string expected, string expectedForXDocument)
+    {
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+        Assert.Equal(expectedForXDocument, JsonXmlConvert.SerializeXNode(XDocument.Parse(xml)));
+    }
+
+    [Theory]
+    [InlineData(
+        "<root><p:a json:Array='true' xmlns:p='u' xmlns:json='http://james.newtonking.com/projects/json'>1</p:a></root>",
+        """{"root":{"p:a":[{"@xmlns:p":"u","#text":"1"}]}}""")]
+    // an array has nowhere to write the declaration
+    [InlineData(
+        "<root><p:a json:Array='true' xmlns:p='u' xmlns:json='http://james.newtonking.com/projects/json'><p:a>1</p:a><p:a>2</p:a></p:a></root>",
+        """{"root":{"p:a":[{"@xmlns:p":"u","p:a":["1","2"]}]}}""")]
+    [InlineData(
+        "<root xmlns:p='u'><p:a json:Array='true' xmlns:json='http://james.newtonking.com/projects/json'><p:a>1</p:a><p:a>2</p:a></p:a></root>",
+        """{"root":{"@xmlns:p":"u","p:a":[["1","2"]]}}""")]
+    [InlineData(
+        "<root xmlns:p='u'><p:a json:Array='true' xmlns:p='u' xmlns:json='http://james.newtonking.com/projects/json'><p:a>1</p:a><p:a>2</p:a></p:a></root>",
+        """{"root":{"@xmlns:p":"u","p:a":[["1","2"]]}}""")]
+    public void ArrayElementDeclaringANamespaceKeepsItsPrefix(string xml, string expected)
+    {
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(XDocument.Parse(xml)));
+
+        // and the array survives being read back
+        document = JsonXmlConvert.DeserializeXmlNode(expected, null, true);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(expected, null, true);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(xDocument));
+    }
+
+    // the default namespace does not apply to attributes
+    [Fact]
+    public void AttributeInTheDefaultNamespaceKeepsItsPrefix()
+    {
+        const string xml = "<root xmlns='u' xmlns:p='u' p:a='1' b='2'><c xmlns='' p:d='3' e='4' /></root>";
+        const string expected = """{"p:root":{"@xmlns":"u","@xmlns:p":"u","@p:a":"1","@b":"2","c":{"@xmlns":"","@p:d":"3","@e":"4"}}}""";
+
+        var document = new XmlDocument();
+        document.LoadXml(xml);
+        Assert.Equal(expected, JsonXmlConvert.SerializeXmlNode(document));
+        Assert.Equal(expected, JsonXmlConvert.SerializeXNode(XDocument.Parse(xml)));
+
+        document.LoadXml("<root xmlns:p='u'><a xmlns='u' p:b='1' /></root>");
+        Assert.Equal("""{"root":{"@xmlns:p":"u","a":{"@xmlns":"u","@p:b":"1"}}}""", JsonXmlConvert.SerializeXmlNode(document));
+    }
+
+    // a declaration applied to the elements after the one it was on
+    [Theory]
+    [InlineData(
+        """{"root":{"@xmlns:p":"u1","p:a":{"@xmlns:p":"u2","#text":"1"},"p:b":"2"}}""",
+        "root {u2}a {u1}b")]
+    [InlineData(
+        """{"root":{"@xmlns:p":"u1","p:a":{"@xmlns:p":"u2","p:c":"1"},"p:b":{"p:d":"2"}}}""",
+        "root {u2}a {u2}c {u1}b {u1}d")]
+    [InlineData(
+        """{"root":{"@xmlns:p":"u1","p:a":[{"@xmlns:p":"u2"},"2"]}}""",
+        "root {u2}a {u1}a")]
+    [InlineData(
+        """{"root":{"@xmlns:p":"u1","p:a":[[{"@xmlns:p":"u2","#text":"1"},"2"]],"p:b":"3"}}""",
+        "root {u1}a {u2}a {u1}a {u1}b")]
+    [InlineData(
+        """{"root":{"@xmlns":"u1","a":{"@xmlns":"u2","b":"1"},"c":"2"}}""",
+        "{u1}root {u2}a {u2}b {u1}c")]
+    public void NamespaceDeclarationOnlyAppliesToItsElement(string json, string expected)
+    {
+        var document = JsonXmlConvert.DeserializeXmlNode(json);
+        Assert.Equal(expected, string.Join(" ", XDocument.Parse(document.OuterXml).Descendants().Select(_ => _.Name)));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(json);
+        Assert.Equal(expected, string.Join(" ", xDocument.Descendants().Select(_ => _.Name)));
+    }
+
+    // not valid XML scoping, but there is only one namespace the prefix can mean
+    [Theory]
+    [InlineData("""{"root":{"p:a":[{"@xmlns:p":"u","#text":"1"},"2"]}}""", "root {u}a {u}a")]
+    [InlineData("""{"root":{"p:a":{"@xmlns:p":"u","#text":"1"},"p:b":{"p:c":"2"}}}""", "root {u}a {u}b {u}c")]
+    public void PrefixOnlyDeclaredByAnEarlierSiblingIsRead(string json, string expected)
+    {
+        var document = JsonXmlConvert.DeserializeXmlNode(json);
+        Assert.Equal(expected, string.Join(" ", XDocument.Parse(document.OuterXml).Descendants().Select(_ => _.Name)));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(json);
+        Assert.Equal(expected, string.Join(" ", xDocument.Descendants().Select(_ => _.Name)));
+    }
+
+    [Fact]
+    public void ArrayAttributeIsWrittenToTheElementOfTheArray()
+    {
+        var json = """{"root":{"@xmlns:p":"u","@xmlns:q":"u","p:a":"1","q:a":["2"]}}""";
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(json, null, true);
+
+        var elements = xDocument.Root.Elements().ToList();
+        Assert.Null(elements[0].Attribute(XName.Get("Array", "http://james.newtonking.com/projects/json")));
+        Assert.NotNull(elements[1].Attribute(XName.Get("Array", "http://james.newtonking.com/projects/json")));
+    }
+
+    [Fact]
+    public void SiblingsWithMetadataPropertiesDeclareTheJsonNamespace()
+    {
+        var json = """{"root":{"a":[{"$id":"1","b":"1"},{"$id":"2","b":"2"}],"c":{"$id":"3"}}}""";
+
+        var document = JsonXmlConvert.DeserializeXmlNode(json);
+        Assert.Equal(json, JsonXmlConvert.SerializeXmlNode(document));
+
+        var xDocument = JsonXmlConvert.DeserializeXNode(json);
+        Assert.Equal(json, JsonXmlConvert.SerializeXNode(xDocument));
+    }
 }

@@ -56,6 +56,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
 
         // a converter, or the caller, may already have opened containers that are theirs to close
         var initialDepth = jsonWriter.Top;
+        var initialStackCount = serializeStack.Count;
 
         var contract = GetContractSafe(value);
 
@@ -74,7 +75,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         {
             if (IsSerializeErrorHandled(null, null, jsonWriter.Path, exception))
             {
-                HandleError(jsonWriter, initialDepth);
+                HandleError(jsonWriter, initialDepth, initialStackCount);
             }
             else
             {
@@ -82,6 +83,8 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
                 // if the converter wraps the error then not clearing the context will cause this error:
                 // "Current error context error is different to requested error."
                 ClearSerializeErrorContext();
+                // the converter can also carry on, and use the same instance again
+                TrimSerializeStack(initialStackCount);
                 throw;
             }
         }
@@ -463,6 +466,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         WriteObjectStart(writer, value, contract, member, collectionContract, containerProperty);
 
         var initialDepth = writer.Top;
+        var initialStackCount = serializeStack.Count;
 
         foreach (var property in contract.Properties.List)
         {
@@ -480,7 +484,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
             {
                 if (IsSerializeErrorHandled(value, property.PropertyName, writer.ContainerPath, exception))
                 {
-                    HandleError(writer, initialDepth);
+                    HandleError(writer, initialDepth, initialStackCount);
                 }
                 else
                 {
@@ -728,6 +732,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
     [RequiresDynamicCode(MiscellaneousUtils.AotWarning)]
     private void SerializeArrayItem(JsonWriter writer, JsonArrayContract contract, JsonProperty? member, object? value, object underlyingList, int initialDepth, ref int index)
     {
+        var initialStackCount = serializeStack.Count;
         try
         {
             var interceptResult = contract.InterceptSerializeItem(value);
@@ -760,7 +765,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         {
             if (IsSerializeErrorHandled(underlyingList, index, writer.ContainerPath, exception))
             {
-                HandleError(writer, initialDepth);
+                HandleError(writer, initialDepth, initialStackCount);
             }
             else
             {
@@ -808,6 +813,8 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
 
         writer.WriteStartArray();
 
+        var initialStackCount = serializeStack.Count;
+
         for (var i = values.GetLowerBound(dimension); i <= values.GetUpperBound(dimension); i++)
         {
             newIndices[dimension] = i;
@@ -837,7 +844,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
                 {
                     if (IsSerializeErrorHandled(values, i, writer.ContainerPath, exception))
                     {
-                        HandleError(writer, initialDepth + 1);
+                        HandleError(writer, initialDepth + 1, initialStackCount);
                     }
                     else
                     {
@@ -900,6 +907,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         WriteObjectStart(writer, value, contract, member, collectionContract, containerProperty);
 
         var initialDepth = writer.Top;
+        var initialStackCount = serializeStack.Count;
 
         foreach (var property in contract.Properties.List)
         {
@@ -920,7 +928,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
                 {
                     if (IsSerializeErrorHandled(value, property.PropertyName, writer.ContainerPath, exception))
                     {
-                        HandleError(writer, initialDepth);
+                        HandleError(writer, initialDepth, initialStackCount);
                     }
                     else
                     {
@@ -957,7 +965,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
                 {
                     if (IsSerializeErrorHandled(value, memberName, writer.ContainerPath, exception))
                     {
-                        HandleError(writer, initialDepth);
+                        HandleError(writer, initialDepth, initialStackCount);
                     }
                     else
                     {
@@ -1125,6 +1133,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
     void SerializeDictionaryItem(JsonWriter writer, JsonDictionaryContract contract, JsonProperty? member, object key, object? value, JsonContract keyContract, object underlyingDictionary)
     {
         var initialDepth = writer.Top;
+        var initialStackCount = serializeStack.Count;
         var interceptResult = contract.InterceptSerializeItem(writer, key, value);
         if (interceptResult.ShouldIgnore)
         {
@@ -1186,7 +1195,7 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         {
             if (IsSerializeErrorHandled(underlyingDictionary, propertyName, writer.ContainerPath, exception))
             {
-                HandleError(writer, initialDepth);
+                HandleError(writer, initialDepth, initialStackCount);
             }
             else
             {
@@ -1254,9 +1263,10 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
         return key.ToString()!;
     }
 
-    void HandleError(JsonWriter writer, int initialDepth)
+    void HandleError(JsonWriter writer, int initialDepth, int initialStackCount)
     {
         ClearSerializeErrorContext();
+        TrimSerializeStack(initialStackCount);
 
         if (writer.WriteState == WriteState.Property)
         {
@@ -1268,6 +1278,11 @@ class JsonSerializerInternalWriter(JsonSerializer serializer) :
             writer.WriteEnd();
         }
     }
+
+    // whatever was being serialized when an exception was thrown did not get to remove itself, and
+    // would be seen as a loop if it was used again
+    void TrimSerializeStack(int count) =>
+        serializeStack.RemoveRange(count, serializeStack.Count - count);
 
     ErrorContext? currentSerializeErrorContext;
 

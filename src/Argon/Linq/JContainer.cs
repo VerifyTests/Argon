@@ -350,18 +350,20 @@ public abstract class JContainer :
 
     internal static bool IsTokenUnchanged(JToken currentValue, JToken? newValue)
     {
-        if (currentValue is JValue v1)
+        if (currentValue is not JValue value)
         {
-            if (newValue == null)
-            {
-                // null will get turned into a JValue of type null
-                return v1.Type == JTokenType.Null;
-            }
-
-            return v1.Equals(newValue);
+            return false;
         }
 
-        return false;
+        if (newValue == null)
+        {
+            // null will get turned into a JValue of type null
+            return value.Type == JTokenType.Null;
+        }
+
+        // not compared with Equals, since values that are written differently can be equal, such as
+        // two dates with a different DateTimeKind
+        return ReferenceEquals(value, newValue);
     }
 
     /// <param name="skipDuplicateNameCheck">
@@ -411,10 +413,10 @@ public abstract class JContainer :
             var multiIndex = index;
             foreach (var c in enumerable)
             {
-                if (TryAddInternal(multiIndex, c, skipParentCheck))
-                {
-                    multiIndex++;
-                }
+                // an item can itself be an enumerable, which adds any number of tokens
+                var count = ChildrenTokens.Count;
+                TryAddInternal(multiIndex, c, skipParentCheck);
+                multiIndex += ChildrenTokens.Count - count;
             }
 
             return true;

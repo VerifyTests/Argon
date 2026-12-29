@@ -1521,4 +1521,130 @@ public class JTokenTests : TestFixtureBase
 
         Assert.Equal("""{"a":[0,0],"b":3}""", o.ToString(Formatting.None));
     }
+
+    // equal by JValue's comparison, but written differently
+    public static TheoryData<object, object> LooselyEqualValues =>
+        new()
+        {
+            {
+                new DateTime(2020, 1, 1), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+            },
+            {
+                new DateTime(2020, 1, 1), new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.FromHours(5))
+            },
+            {
+                0d, 1.6e-19
+            },
+            {
+                1.0m, 1.00m
+            }
+        };
+
+    [Theory]
+    [MemberData(nameof(LooselyEqualValues))]
+    public void AssigningALooselyEqualValueIsNotIgnored(object value, object replacement) =>
+        AssertAssigned(value, replacement);
+
+    // comparing these with the existing decimal overflowed
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(1e30)]
+    public void AssigningADoubleOverADecimalDoesNotOverflow(double replacement) =>
+        AssertAssigned(1.0m, replacement);
+
+    static void AssertAssigned(object value, object replacement)
+    {
+        var o = new JObject(new JProperty("a", value));
+        var token = new JValue(replacement);
+        o["a"] = token;
+        Assert.Same(token, o["a"]);
+
+        var property = new JProperty("a", value);
+        token = new(replacement);
+        property.Value = token;
+        Assert.Same(token, property.Value);
+
+        var array = new JArray(value);
+        token = new(replacement);
+        array[0] = token;
+        Assert.Same(token, array[0]);
+
+        array = new(value);
+        token = new(replacement);
+        array[0].Replace(token);
+        Assert.Same(token, array[0]);
+    }
+
+    [Fact]
+    public void AssigningATokenToItselfKeepsIt()
+    {
+        var o = JObject.Parse("""{"a":1,"b":[2]}""");
+        var a = o["a"]!;
+        var array = (JArray) o["b"]!;
+        var item = array[0];
+
+        o["a"] = a;
+        array[0] = item;
+
+        Assert.Same(a, o["a"]);
+        Assert.Same(item, array[0]);
+        Assert.Equal("""{"a":1,"b":[2]}""", o.ToString(Formatting.None));
+    }
+
+    // the position moved on by one for a nested enumerable, however many tokens it added
+    [Fact]
+    public void AddingNestedEnumerablesKeepsTheOrder()
+    {
+        var o = new JObject(
+            new JProperty("a", 1),
+            new[]
+            {
+                "b",
+                "c"
+            }.Select(_ => new JProperty(_, 1)),
+            new JProperty("z", 2));
+        Assert.Equal("""{"a":1,"b":1,"c":1,"z":2}""", o.ToString(Formatting.None));
+
+        var nested = new object[]
+        {
+            new object[]
+            {
+                1,
+                new object[]
+                {
+                    2,
+                    3
+                },
+                4
+            },
+            5
+        };
+        Assert.Equal("[1,2,3,4,5]", new JArray(nested).ToString(Formatting.None));
+
+        var array = new JArray(0, 9);
+        array[0].AddAfterSelf(nested);
+        Assert.Equal("[0,1,2,3,4,5,9]", array.ToString(Formatting.None));
+
+        array = new(9);
+        array[0].AddBeforeSelf(nested);
+        Assert.Equal("[1,2,3,4,5,9]", array.ToString(Formatting.None));
+
+        array = new(9);
+        array.AddFirst(nested);
+        Assert.Equal("[1,2,3,4,5,9]", array.ToString(Formatting.None));
+    }
+
+    [Fact]
+    public void AddingAnEmptyNestedEnumerableAddsNothing()
+    {
+        var o = new JObject(
+            new JProperty("a", 1),
+            Enumerable.Empty<JProperty>(),
+            new JProperty("z", 2));
+        Assert.Equal("""{"a":1,"z":2}""", o.ToString(Formatting.None));
+
+        var array = new JArray(Array.Empty<object>(), 1, Array.Empty<object>(), 2);
+        Assert.Equal("[1,2]", array.ToString(Formatting.None));
+    }
 }

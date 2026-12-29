@@ -1284,4 +1284,247 @@ public class SerializationErrorHandlingTests : TestFixtureBase
         public override bool CanConvert(Type type) =>
             true;
     }
+
+    // what was being serialized when a handled error was thrown was still seen as in progress, so
+    // using the same instance again was reported as a self referencing loop
+    [Fact]
+    public void InstanceCanBeSerializedAgainAfterAHandledError()
+    {
+        AssertOnlyFirstUseFails(
+            _ => new FailsOnceHolder
+            {
+                A = _,
+                B = _
+            },
+            """{"A":null,"B":"ok"}""");
+        AssertOnlyFirstUseFails(
+            _ => new[]
+            {
+                _,
+                _
+            },
+            """["ok"]""");
+        AssertOnlyFirstUseFails(
+            _ => new[,]
+            {
+                {
+                    _,
+                    _
+                }
+            },
+            """[["ok"]]""");
+        AssertOnlyFirstUseFails(
+            _ => new Dictionary<string, FailsOnce>
+            {
+                {
+                    "a", _
+                },
+                {
+                    "b", _
+                }
+            },
+            """{"a":null,"b":"ok"}""");
+        AssertOnlyFirstUseFails(_ => new FailsOnceDynamic(_), """{"Explicit":null,"a":"ok","b":"ok"}""");
+        AssertOnlyFirstUseFails(_ => new FailsOnceNested(_), """["ok"]""");
+    }
+
+    static void AssertOnlyFirstUseFails(Func<FailsOnce, object> createRoot, string expected)
+    {
+        var errors = new List<string>();
+        var settings = new JsonSerializerSettings
+        {
+            SerializeError = (_, _, _, _, exception, markAsHandled) =>
+            {
+                errors.Add(exception.Message);
+                markAsHandled();
+            }
+        };
+
+        var json = JsonConvert.SerializeObject(createRoot(new()), settings);
+
+        Assert.Equal(expected, json);
+        Assert.Equal("First use", Assert.Single(errors));
+    }
+
+    [Fact]
+    public void EnumerableCanBeSerializedAgainAfterAHandledError()
+    {
+        var errors = new List<string>();
+        var items = new FailsOnceEnumerable();
+
+        var json = JsonConvert.SerializeObject(
+            new
+            {
+                A = items,
+                B = items
+            },
+            new JsonSerializerSettings
+            {
+                SerializeError = (_, _, _, _, exception, markAsHandled) =>
+                {
+                    errors.Add(exception.Message);
+                    markAsHandled();
+                }
+            });
+
+        Assert.Equal("""{"A":[1],"B":[1,2]}""", json);
+        Assert.Equal("First use", Assert.Single(errors));
+    }
+
+    [Fact]
+    public void InstanceCanBeSerializedAgainAfterAConverterCatchesAnError()
+    {
+        var json = JsonConvert.SerializeObject(new FailsOnceCaught(new()));
+
+        Assert.Equal("""["ok"]""", json);
+    }
+
+    [Fact]
+    public void LoopIsStillDetectedAfterAHandledError()
+    {
+        var errors = new List<string>();
+        var value = new FailsOnceLoop();
+        value.Child = new()
+        {
+            Child = value
+        };
+
+        var json = JsonConvert.SerializeObject(
+            value,
+            new JsonSerializerSettings
+            {
+                SerializeError = (_, _, _, _, exception, markAsHandled) =>
+                {
+                    errors.Add(exception.Message);
+                    markAsHandled();
+                }
+            });
+
+        Assert.Equal("""{"Fails":null,"Child":{"Fails":null}}""", json);
+        Assert.Equal(3, errors.Count);
+        Assert.StartsWith("Self referencing loop detected for property 'Child'", errors[2]);
+    }
+
+    public class FailsOnceHolder
+    {
+        public FailsOnce A { get; set; }
+        public FailsOnce B { get; set; }
+    }
+
+    public class FailsOnceLoop
+    {
+        public FailsOnce Fails { get; } = new();
+        public FailsOnceLoop Child { get; set; }
+    }
+
+    public class FailsOnceDynamic(FailsOnce value) :
+        DynamicObject
+    {
+        [JsonProperty]
+        public FailsOnce Explicit { get; } = value;
+
+        public override IEnumerable<string> GetDynamicMemberNames() =>
+        [
+            "a",
+            "b"
+        ];
+
+        public override bool TryGetMember(GetMemberBinder binder, out object result)
+        {
+            result = Explicit;
+            return true;
+        }
+    }
+
+    public class FailsOnceEnumerable :
+        IEnumerable<int>
+    {
+        int uses;
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            yield return 1;
+            if (uses++ == 0)
+            {
+                throw new InvalidOperationException("First use");
+            }
+
+            yield return 2;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() =>
+            GetEnumerator();
+    }
+
+    [JsonConverter(typeof(FailsOnceConverter))]
+    public class FailsOnce
+    {
+        public int Uses { get; set; }
+    }
+
+    public class FailsOnceConverter :
+        JsonConverter<FailsOnce>
+    {
+        public override void WriteJson(JsonWriter writer, FailsOnce value, JsonSerializer serializer)
+        {
+            if (value.Uses++ == 0)
+            {
+                throw new InvalidOperationException("First use");
+            }
+
+            writer.WriteValue("ok");
+        }
+
+        public override FailsOnce ReadJson(JsonReader reader, Type type, FailsOnce existingValue, bool hasExisting, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
+
+    [JsonConverter(typeof(FailsOnceNestedConverter))]
+    public class FailsOnceNested(FailsOnce value)
+    {
+        public FailsOnce Value { get; } = value;
+    }
+
+    public class FailsOnceNestedConverter :
+        JsonConverter<FailsOnceNested>
+    {
+        public override void WriteJson(JsonWriter writer, FailsOnceNested value, JsonSerializer serializer)
+        {
+            writer.WriteStartArray();
+            serializer.Serialize(writer, value.Value);
+            serializer.Serialize(writer, value.Value);
+            writer.WriteEndArray();
+        }
+
+        public override FailsOnceNested ReadJson(JsonReader reader, Type type, FailsOnceNested existingValue, bool hasExisting, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
+
+    [JsonConverter(typeof(FailsOnceCaughtConverter))]
+    public class FailsOnceCaught(FailsOnce value)
+    {
+        public FailsOnce Value { get; } = value;
+    }
+
+    public class FailsOnceCaughtConverter :
+        JsonConverter<FailsOnceCaught>
+    {
+        public override void WriteJson(JsonWriter writer, FailsOnceCaught value, JsonSerializer serializer)
+        {
+            writer.WriteStartArray();
+            try
+            {
+                serializer.Serialize(writer, value.Value);
+            }
+            catch (InvalidOperationException)
+            {
+                serializer.Serialize(writer, value.Value);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        public override FailsOnceCaught ReadJson(JsonReader reader, Type type, FailsOnceCaught existingValue, bool hasExisting, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
 }
