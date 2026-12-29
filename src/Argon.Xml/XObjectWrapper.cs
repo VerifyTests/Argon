@@ -9,6 +9,8 @@
 
     public virtual List<IXmlNode> ChildNodes => XmlNodeConverter.EmptyChildNodes;
 
+    public virtual IXmlNode? LastChild => null;
+
     public virtual List<IXmlNode> Attributes => XmlNodeConverter.EmptyChildNodes;
 
     public virtual IXmlNode? ParentNode => null;

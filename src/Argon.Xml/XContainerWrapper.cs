@@ -31,6 +31,20 @@
         }
     }
 
+    public override IXmlNode? LastChild
+    {
+        get
+        {
+            var node = Container.LastNode;
+            if (node == null)
+            {
+                return null;
+            }
+
+            return WrapNode(node);
+        }
+    }
+
     protected virtual bool HasChildNodes => Container.LastNode != null;
 
     public override IXmlNode? ParentNode
