@@ -21,11 +21,15 @@ public class JsonDynamicContract : JsonContainerContract
     /// </summary>
     public Func<JsonWriter, string, string>? PropertyNameResolver { get; set; }
 
-    static ThreadSafeStore<string, CallSite<Func<CallSite, object, object>>> callSiteGetters =
-        new(CreateCallSiteGetter);
+    // The names are user data, so the number of call sites that are kept is limited. The limit is high since
+    // code is compiled for each name, which makes it slow to create a call site again.
+    internal const int CallSiteLimit = 4096;
 
-    static ThreadSafeStore<string, CallSite<Func<CallSite, object, object?, object>>> callSiteSetters =
-        new(CreateCallSiteSetter);
+    internal static readonly BoundedThreadSafeStore<string, CallSite<Func<CallSite, object, object>>> CallSiteGetters =
+        new(CreateCallSiteGetter, CallSiteLimit);
+
+    internal static readonly BoundedThreadSafeStore<string, CallSite<Func<CallSite, object, object?, object>>> CallSiteSetters =
+        new(CreateCallSiteSetter, CallSiteLimit);
 
     static CallSite<Func<CallSite, object, object>> CreateCallSiteGetter(string name)
     {
@@ -54,7 +58,7 @@ public class JsonDynamicContract : JsonContainerContract
 
     internal static bool TryGetMember(IDynamicMetaObjectProvider dynamicProvider, string name, out object? value)
     {
-        var callSite = callSiteGetters.Get(name);
+        var callSite = CallSiteGetters.Get(name);
 
         var result = callSite.Target(callSite, dynamicProvider);
 
@@ -70,7 +74,7 @@ public class JsonDynamicContract : JsonContainerContract
 
     internal static bool TrySetMember(IDynamicMetaObjectProvider dynamicProvider, string name, object? value)
     {
-        var callSite = callSiteSetters.Get(name);
+        var callSite = CallSiteSetters.Get(name);
 
         var result = callSite.Target(callSite, dynamicProvider, value);
 

@@ -171,6 +171,34 @@ public class DynamicTests : TestFixtureBase
         Assert.StartsWith("Unexpected end when setting a's value. Path 'a', line 1, position ", exception.Message);
     }
 
+    // the names come from the JSON, so they can all be different
+    [Fact]
+    public void CallSitesAreLimited()
+    {
+        static void AssertRoundTrip()
+        {
+            const string json = """{"beforeTheClear":1,"Int":2,"ChildObject":null}""";
+            var value = JsonConvert.DeserializeObject<TestDynamicObject>(json);
+            Assert.Equal(1L, value.Members["beforeTheClear"]);
+            Assert.Equal(2, value.Int);
+            Assert.Equal("""{"Explicit":false,"beforeTheClear":1,"Int":2,"ChildObject":null}""", JsonConvert.SerializeObject(value));
+        }
+
+        AssertRoundTrip();
+
+        // a call site is only compiled when it is used, so these are fast to create
+        for (var i = 0; i < JsonDynamicContract.CallSiteLimit + 100; i++)
+        {
+            JsonDynamicContract.CallSiteGetters.Get("name" + i);
+            JsonDynamicContract.CallSiteSetters.Get("name" + i);
+        }
+
+        Assert.InRange(JsonDynamicContract.CallSiteGetters.Count, 1, JsonDynamicContract.CallSiteLimit);
+        Assert.InRange(JsonDynamicContract.CallSiteSetters.Count, 1, JsonDynamicContract.CallSiteLimit);
+
+        AssertRoundTrip();
+    }
+
     public class DictionaryDynamicObject : DynamicObject
     {
         public IDictionary<string, object> Values { get; }
