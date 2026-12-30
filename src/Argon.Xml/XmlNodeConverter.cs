@@ -265,13 +265,33 @@ public class XmlNodeConverter :
         return false;
     }
 
-    static bool DeclaresNewPrefix(IXmlNode node, XmlNamespaceManager manager)
+    static bool HasAttributeToWrite(IXmlNode node, XmlNamespaceManager manager)
     {
         foreach (var attribute in node.Attributes)
         {
-            if (attribute.NamespaceUri == xmlnsNamespaceUri &&
-                attribute.LocalName != "xmlns" &&
-                attribute.Value != jsonNamespaceUri &&
+            if (attribute.NamespaceUri == jsonNamespaceUri)
+            {
+                continue;
+            }
+
+            // for an XAttribute this one has no namespace
+            if (attribute.LocalName == "xmlns")
+            {
+                var inherited = (node.ParentNode as IXmlElement)?.GetNamespaceOfPrefix(string.Empty);
+                if (attribute.Value != (inherited ?? string.Empty))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (attribute.NamespaceUri != xmlnsNamespaceUri)
+            {
+                return true;
+            }
+
+            if (attribute.Value != jsonNamespaceUri &&
                 attribute.Value != manager.LookupNamespace(XmlConvert.DecodeName(attribute.LocalName)))
             {
                 return true;
@@ -503,11 +523,11 @@ public class XmlNodeConverter :
                 SerializeGroupedNodes(writer, node.ChildNodes, manager, writePropertyName);
                 break;
             case XmlNodeType.Element:
-                // a nested array has nowhere to write the prefixes that the element declares
+                // a nested array has nowhere to write attributes, or the namespaces that the element declares
                 if (IsArray(node) &&
                     AllSameName(node) &&
                     node.ChildNodes.Count > 0 &&
-                    !DeclaresNewPrefix(node, manager))
+                    !HasAttributeToWrite(node, manager))
                 {
                     SerializeGroupedNodes(writer, node.ChildNodes, manager, false);
                 }

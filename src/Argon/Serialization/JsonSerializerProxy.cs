@@ -214,7 +214,7 @@ class JsonSerializerProxy : JsonSerializer
             return serializer.TryDeserialize(reader, type);
         }
 
-        return serializerReader.Deserialize(reader, type, false);
+        return serializerReader.Deserialize(reader, type, false, true);
     }
 
     internal override void SerializeInternal(JsonWriter jsonWriter, object? value, Type? rootType)

@@ -138,26 +138,45 @@ public class UnionConverter :
         }
 
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (type == null ||
-            info.FindCase(type) is not { } unionCase)
+        if (type == null)
         {
             return false;
         }
 
-        result = Construct(unionType, info, unionCase, payload.ToObject(type, serializer));
-        return true;
+        if (info.FindCase(type) is { } unionCase)
+        {
+            result = Construct(unionType, info, unionCase, payload.ToObject(type, serializer));
+            return true;
+        }
+
+        // the nested union finds its own case in the same way
+        if (info.FindNestedCase(type, serializer) is { } nestedCase)
+        {
+            result = Construct(unionType, info, nestedCase, payload.ToObject(nestedCase.CaseType, serializer));
+            return true;
+        }
+
+        return false;
     }
 
     static object ReadReference(JObject payload, Type unionType, UnionInfo info, JsonSerializer serializer)
     {
         var referenced = payload.ToObject(typeof(object), serializer);
-        if (referenced == null ||
-            info.FindCase(referenced.GetType()) is not { } unionCase)
+        if (referenced != null)
         {
-            throw new JsonSerializationException($"Referenced value does not match any case of union type '{unionType}'.");
+            var type = referenced.GetType();
+            if (info.FindCase(type) is { } unionCase)
+            {
+                return unionCase.Constructor(referenced);
+            }
+
+            if (info.FindNestedCase(type, serializer) is { } nestedCase)
+            {
+                return Construct(unionType, info, nestedCase, payload.ToObject(nestedCase.CaseType, serializer));
+            }
         }
 
-        return unionCase.Constructor(referenced);
+        throw new JsonSerializationException($"Referenced value does not match any case of union type '{unionType}'.");
     }
 
     static object Construct(Type unionType, UnionInfo info, UnionInfo.Case unionCase, object? value)

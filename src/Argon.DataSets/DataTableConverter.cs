@@ -110,6 +110,11 @@ public class DataTableConverter :
 
     static void CreateRow(JsonReader reader, DataTable table, JsonSerializer serializer)
     {
+        if (reader.TokenType != JsonToken.StartObject)
+        {
+            throw JsonSerializationException.Create(reader, $"Unexpected JSON token when reading DataTable. Expected StartObject, got {reader.TokenType}.");
+        }
+
         var row = table.NewRow();
         reader.ReadAndAssert();
 
@@ -122,6 +127,7 @@ public class DataTableConverter :
             // checked before the column is resolved, since that moves the reader on to the first
             // element of an array, which can itself be null
             var isNull = reader.TokenType is JsonToken.Null or JsonToken.Undefined;
+            var isArray = reader.TokenType == JsonToken.StartArray;
 
             var column = GetColumn(reader, table, columnName);
 
@@ -131,6 +137,8 @@ public class DataTableConverter :
             }
             else if (column.DataType == typeof(DataTable))
             {
+                AssertArray(reader, isArray);
+
                 if (reader.TokenType == JsonToken.StartArray)
                 {
                     reader.ReadAndAssert();
@@ -150,6 +158,8 @@ public class DataTableConverter :
             else if (column.DataType.IsArray &&
                      column.DataType != typeof(byte[]))
             {
+                AssertArray(reader, isArray);
+
                 if (reader.TokenType == JsonToken.StartArray)
                 {
                     reader.ReadAndAssert();
@@ -159,6 +169,11 @@ public class DataTableConverter :
 
                 while (reader.TokenType != JsonToken.EndArray)
                 {
+                    if (reader.TokenType is JsonToken.StartArray or JsonToken.StartObject)
+                    {
+                        throw JsonSerializationException.Create(reader, $"Unexpected JSON token when reading DataTable: {reader.TokenType}.");
+                    }
+
                     list.Add(reader.Value);
                     reader.ReadAndAssert();
                 }
@@ -182,16 +197,19 @@ public class DataTableConverter :
         table.Rows.Add(row);
     }
 
+    static void AssertArray(JsonReader reader, bool isArray)
+    {
+        if (!isArray)
+        {
+            throw JsonSerializationException.Create(reader, $"Unexpected JSON token when reading DataTable. Expected StartArray, got {reader.TokenType}.");
+        }
+    }
+
     static object GetColumnValue(JsonReader reader, JsonSerializer serializer, DataColumn column)
     {
-        if (reader.Value == null)
-        {
-            return DBNull.Value;
-        }
-
         // the conversion would round the value to fit. A converter for the type decides for itself.
         if (reader.TokenType == JsonToken.Float &&
-            HasFraction(reader.Value) &&
+            HasFraction(reader.Value!) &&
             IsInteger(column.DataType) &&
             serializer.GetMatchingConverter(column.DataType) == null)
         {
@@ -259,6 +277,11 @@ public class DataTableConverter :
                 {
                     // nested datatable
                     return typeof(DataTable);
+                }
+
+                if (reader.TokenType == JsonToken.StartArray)
+                {
+                    throw JsonSerializationException.Create(reader, "Unexpected JSON token when reading DataTable: StartArray.");
                 }
 
                 var arrayType = GetColumnDataType(reader);

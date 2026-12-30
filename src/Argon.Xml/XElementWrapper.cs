@@ -50,34 +50,53 @@
 
     bool HasImplicitNamespaceAttribute(string namespaceUri)
     {
-        if (namespaceUri.IsNullOrEmpty() ||
-            namespaceUri == ParentNode?.NamespaceUri)
+        var parent = Element.Parent;
+        if (!Element.HasAttributes &&
+            parent?.Name.NamespaceName == namespaceUri)
         {
             return false;
         }
 
-        if (GetPrefixOfNamespace(namespaceUri).IsNullOrEmpty())
+        if (Element.Attribute("xmlns") != null)
         {
-            var namespaceDeclared = false;
-
-            if (Element.HasAttributes)
-            {
-                foreach (var attribute in Element.Attributes())
-                {
-                    if (attribute.Name.LocalName == "xmlns" && attribute.Name.NamespaceName.IsNullOrEmpty() && attribute.Value == namespaceUri)
-                    {
-                        namespaceDeclared = true;
-                    }
-                }
-            }
-
-            if (!namespaceDeclared)
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        if (HasPrefix(Element))
+        {
+            return false;
+        }
+
+        return GetDefaultNamespace(parent) != namespaceUri;
+    }
+
+    static bool HasPrefix(XElement element)
+    {
+        var namespaceUri = element.Name.NamespaceName;
+        return namespaceUri.Length > 0 &&
+               !element.GetPrefixOfNamespace(namespaceUri).IsNullOrEmpty();
+    }
+
+    // the default namespace that is written for the content of an element, so including the implicit ones.
+    // XElement.GetDefaultNamespace only returns those that have an attribute
+    static string GetDefaultNamespace(XElement? element)
+    {
+        while (element != null)
+        {
+            if (element.Attribute("xmlns") is { } declaration)
+            {
+                return declaration.Value;
+            }
+
+            if (!HasPrefix(element))
+            {
+                return element.Name.NamespaceName;
+            }
+
+            element = element.Parent;
+        }
+
+        return string.Empty;
     }
 
     public override IXmlNode AppendChild(IXmlNode newChild)

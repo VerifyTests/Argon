@@ -620,9 +620,246 @@ public class UnionTests : TestFixtureBase
     {
         public IntOrString Value { get; set; }
     }
+
+    // an ignored property is never read, so it does not tell which case was written
+    [Fact]
+    public void IgnoredPropertyDoesNotSelectCase()
+    {
+        Assert.Equal(new Cat("a", true), JsonConvert.DeserializeObject<CatOrPlain>("""{"Name":"a","Indoor":true}""").Value);
+        Assert.Equal(new Cat("a", true), JsonConvert.DeserializeObject<CatOrPlain>("""{"Indoor":true,"Name":"a"}""").Value);
+
+        // it is still no reason to reject the case
+        var plain = Assert.IsType<Plain>(JsonConvert.DeserializeObject<CatOrPlain>("""{"Indoor":true,"Size":2}""").Value);
+        Assert.Equal(2, plain.Size);
+        Assert.False(plain.Indoor);
+    }
+
+    [Fact]
+    public void NestedUnionCase()
+    {
+        AssertRoundTrips(new NestedOrBool(true), "true");
+        AssertRoundTrips(new NestedOrBool(new IntOrString(5)), "5");
+        AssertRoundTrips(new NestedOrBool(new IntOrString("a")), "\"a\"");
+
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<NestedOrInt>("5"));
+        Assert.Contains("is ambiguous", exception.Message);
+        exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<NestedOrBool>("[]"));
+        Assert.Contains("No case of union type", exception.Message);
+    }
+
+    [Fact]
+    public void NestedUnionWithObjectCases()
+    {
+        AssertRoundTrips(new PetOrOrder(new UnionPet(new Cat("a", true))), """{"Name":"a","Indoor":true}""");
+        AssertRoundTrips(new PetOrOrder(new UnionPet(new Dog("a", true))), """{"Name":"a","GoodBoy":true}""");
+        AssertRoundTrips(new PetOrOrder(new Order(1)), """{"Id":1}""");
+        AssertRoundTrips(new PetOrderOrBool(new PetOrOrder(new UnionPet(new Dog("a", true)))), """{"Name":"a","GoodBoy":true}""");
+        AssertRoundTrips(new PetOrderOrBool(true), "true");
+
+        // Name alone is in both cases of the nested union
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<PetOrOrder>("""{"Name":"a"}"""));
+        Assert.Contains("equally well", exception.Message);
+        exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<PetOrOrder>("""{"Other":"a"}"""));
+        Assert.Contains("No case of union type", exception.Message);
+    }
+
+    // a case of the union itself is used before the same one in a nested union
+    [Fact]
+    public void ObjectCaseBesideNestedUnionWithTheSameCase()
+    {
+        AssertRoundTrips(new PetOrCat(new Cat("a", true)), """{"Name":"a","Indoor":true}""");
+        AssertRoundTrips(new PetOrCat(new UnionPet(new Dog("a", true))), """{"Name":"a","GoodBoy":true}""");
+        Assert.Equal(new Cat("a", false), JsonConvert.DeserializeObject<PetOrCat>("""{"Name":"a"}""").Value);
+    }
+
+    // the type name is that of the innermost case
+    [Theory]
+    [InlineData(TypeNameHandling.Objects)]
+    [InlineData(TypeNameHandling.Auto)]
+    public void NestedUnionWithTypeName(TypeNameHandling handling)
+    {
+        var settings = new JsonSerializerSettings
+        {
+            TypeNameHandling = handling
+        };
+        var union = new TwinsOrCounts(new UnionTwins(new TwinB("x")));
+
+        var json = JsonConvert.SerializeObject(union, settings);
+
+        Assert.Contains("\"$type\"", json);
+        Assert.Equal(union, JsonConvert.DeserializeObject<TwinsOrCounts>(json, settings));
+    }
+
+    [Fact]
+    public void SharedReferenceBetweenNestedUnions()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            PreserveReferencesHandling = PreserveReferencesHandling.Objects
+        };
+        var cat = new Cat("Tibbles", true);
+
+        var unions = new List<PetOrOrder>
+        {
+            new(new UnionPet(cat)),
+            new(new UnionPet(cat))
+        };
+
+        var json = JsonConvert.SerializeObject(unions, settings);
+
+        Assert.Contains("\"$ref\"", json);
+
+        var result = JsonConvert.DeserializeObject<List<PetOrOrder>>(json, settings);
+
+        Assert.Equal(new UnionPet(cat), result[0].Value);
+        Assert.Same(((UnionPet) result[0].Value!).Value, ((UnionPet) result[1].Value!).Value);
+    }
+
+    // the discriminator selects a type with properties that the closed type does not have
+    [Fact]
+    public void NestedUnionWithClosedType()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            InferClosedTypePolymorphism = true
+        };
+        var union = new VehicleOrBoolOrCounts(new VehicleOrBool(new Truck("a", 3)));
+
+        var json = JsonConvert.SerializeObject(union, settings);
+
+        Assert.Contains("\"$type\":\"Truck\"", json);
+        Assert.Equal(union, JsonConvert.DeserializeObject<VehicleOrBoolOrCounts>(json, settings));
+    }
+
+    // each is a case of the other
+    [Fact]
+    public void RecursiveUnions()
+    {
+        Assert.Equal(5, ((RightUnion) JsonConvert.DeserializeObject<LeftUnion>("5").Value!).Value);
+        Assert.Equal("a", JsonConvert.DeserializeObject<LeftUnion>("\"a\"").Value);
+    }
+
+#if NET6_0_OR_GREATER
+    [Fact]
+    public void HalfCase()
+    {
+        AssertRoundTrips(new HalfOrBool((Half) 1.5), "1.5");
+        AssertRoundTrips(new HalfOrBool(Half.NaN), "\"NaN\"");
+        AssertRoundTrips(new HalfOrBool(Half.PositiveInfinity), "\"Infinity\"");
+        AssertRoundTrips(new HalfOrBool(Half.NegativeInfinity), "\"-Infinity\"");
+        AssertRoundTrips(new HalfOrBool(true), "true");
+    }
+
+    public union HalfOrBool(Half, bool);
+#endif
+
+    // a dictionary takes every property, so it is used when no other case has all of them
+    [Fact]
+    public void DictionaryCaseBesideObjectCase()
+    {
+        AssertRoundTrips(new CatOrCounts(new Cat("a", true)), """{"Name":"a","Indoor":true}""");
+
+        var counts = JsonConvert.DeserializeObject<CatOrCounts>("""{"x":1,"Name":2}""").Value;
+        Assert.Equal(
+            new Dictionary<string, int>
+            {
+                ["x"] = 1,
+                ["Name"] = 2
+            },
+            counts);
+
+        var token = JsonConvert.DeserializeObject<CatOrJObject>("""{"x":1}""").Value;
+        Assert.Equal(1, (int) Assert.IsType<JObject>(token)["x"]!);
+        Assert.IsType<Cat>(JsonConvert.DeserializeObject<CatOrJObject>("""{"Name":"a","Indoor":true}""").Value);
+
+        token = JsonConvert.DeserializeObject<CatOrObject>("""{"x":1}""").Value;
+        Assert.Equal(1, (int) Assert.IsType<JObject>(token)["x"]!);
+        Assert.IsType<Cat>(JsonConvert.DeserializeObject<CatOrObject>("""{"Name":"a","Indoor":true}""").Value);
+        Assert.IsType<JObject>(JsonConvert.DeserializeObject<ObjectOrVersion>("{}").Value);
+
+        // the content of an object is up to a converter
+        Assert.Equal(new Point(1, 2), JsonConvert.DeserializeObject<CatOrPoint>("""{"x":1,"y":2}""").Value);
+        Assert.Equal(new Cat("a", true), JsonConvert.DeserializeObject<CatOrPoint>("""{"Name":"a","Indoor":true}""").Value);
+
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<CountsOrNames>("""{"x":1}"""));
+        Assert.Contains("equally well", exception.Message);
+    }
+
+    static void AssertRoundTrips<T>(T union, string json)
+    {
+        Assert.Equal(json, JsonConvert.SerializeObject(union));
+        Assert.Equal(union, JsonConvert.DeserializeObject<T>(json));
+    }
 }
 
 public union IntOrString(int, string);
+
+public union CatOrPlain(Cat, Plain);
+
+public class Plain
+{
+    public string? Name { get; set; }
+    public int Size { get; set; }
+
+    [JsonIgnore]
+    public bool Indoor { get; set; }
+}
+
+public union NestedOrBool(IntOrString, bool);
+
+public union NestedOrInt(IntOrString, int);
+
+public union PetOrOrder(UnionPet, Order);
+
+public union PetOrderOrBool(PetOrOrder, bool);
+
+public record Order(int Id);
+
+public union PetOrCat(UnionPet, Cat);
+
+public union TwinsOrCounts(UnionTwins, Dictionary<string, object>);
+
+public closed record Vehicle(string Name);
+
+public sealed record Car(string Name) : Vehicle(Name);
+
+public sealed record Truck(string Name, int Axles) : Vehicle(Name);
+
+public union VehicleOrBool(Vehicle, bool);
+
+public union VehicleOrBoolOrCounts(VehicleOrBool, Dictionary<string, object>);
+
+public union LeftUnion(RightUnion, string);
+
+public union RightUnion(LeftUnion, int);
+
+public union CatOrCounts(Cat, Dictionary<string, int>);
+
+public union CatOrJObject(Cat, JObject);
+
+public union CatOrObject(Cat, object);
+
+public union ObjectOrVersion(object, Version);
+
+public union CatOrPoint(Cat, Point);
+
+[JsonConverter(typeof(PointConverter))]
+public record Point(int X, int Y);
+
+public class PointConverter :
+    JsonConverter<Point>
+{
+    public override void WriteJson(JsonWriter writer, Point value, JsonSerializer serializer) =>
+        throw new NotImplementedException();
+
+    public override Point ReadJson(JsonReader reader, Type type, Point? existingValue, bool hasExisting, JsonSerializer serializer)
+    {
+        var o = JObject.Load(reader);
+        return new((int) o["x"]!, (int) o["y"]!);
+    }
+}
+
+public union CountsOrNames(Dictionary<string, int>, Dictionary<string, string>);
 
 public union IntOrNullableString(int, string?);
 

@@ -632,6 +632,159 @@ public class SerializationErrorHandlingTests : TestFixtureBase
         Assert.Equal("Infinite loop detected from error handling. Path '[1023]', line 1, position 65536.", errors[2]);
     }
 
+    // the reader did not move to a value of another type, so everything after it was lost
+    [Fact]
+    public void ReadingContinuesAfterValueOfAnotherType()
+    {
+        AssertContinues("1", ["\"x\"", "true", "false", "1.5", "NaN", "-Infinity", "3000000000"], 1);
+        AssertContinues("1", ["\"x\"", "true", "NaN", "Infinity"], 1m);
+        AssertContinues("1.5", ["\"x\"", "true", "false"], 1.5);
+        AssertContinues("true", ["\"x\"", "NaN", "Infinity", "-Infinity"], true);
+        AssertContinues("\"a\"", [], "a");
+        AssertContinues("\"2000-01-02T00:00:00Z\"", ["\"x\"", "true", "5", "55", "-5", "1.5", "NaN"], new DateTime(2000, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        AssertContinues("\"2000-01-02T00:00:00Z\"", ["\"x\"", "true", "5", "55", "-5", "1.5", "Infinity"], new DateTimeOffset(2000, 1, 2, 0, 0, 0, TimeSpan.Zero));
+        AssertContinues("\"AQI=\"", ["\"x\"", "true", "5", "55", "-5", "1.5"], "\u0001\u0002"u8.ToArray());
+    }
+
+    static void AssertContinues<T>(string valid, string[] invalid, T expected)
+    {
+        invalid = [.. invalid, "{}", """{"b":2}""", """{"b":[{"c":{}}],"d":null}""", "undefined"];
+        if (typeof(T) != typeof(byte[]))
+        {
+            invalid = [.. invalid, "[]", "[9]", "[[1,{}],{}]"];
+        }
+
+        foreach (var value in invalid)
+        {
+            var paths = new List<string>();
+            var settings = new JsonSerializerSettings
+            {
+                DeserializeError = (_, _, path, _, _, markAsHandled) =>
+                {
+                    paths.Add(path);
+                    markAsHandled();
+                }
+            };
+
+            var json = $$"""{"Value":{{value}},"List":[{{value}},{{valid}},{{value}},{{value}},{{valid}},{{value}}],"Dictionary":{"a":{{value}},"b":{{valid}},"c":{{value}} },"Last":{{valid}}}""";
+            var result = JsonConvert.DeserializeObject<HasValues<T>>(json, settings);
+
+            Assert.Equal(default, result.Value);
+            Assert.Equal([expected, expected], result.List);
+            Assert.Equal("b", Assert.Single(result.Dictionary).Key);
+            Assert.Equal(expected, result.Dictionary["b"]);
+            Assert.Equal(expected, result.Last);
+
+            // bytes are also read from an object, so for those the path can be a property of that
+            Assert.Equal(
+                [
+                    "Value",
+                    "List[0]",
+                    "List[2]",
+                    "List[3]",
+                    "List[5]",
+                    "Dictionary.a",
+                    "Dictionary.c"
+                ],
+                paths.Select(_ => _.EndsWith(".b") ? _[..^2] : _));
+        }
+    }
+
+    public class HasValues<T>
+    {
+        public T Value { get; set; }
+        public List<T> List { get; set; }
+        public Dictionary<string, T> Dictionary { get; set; }
+        public T Last { get; set; }
+    }
+
+    // the converter reads its content with a serializer that handles the error, and then reads on
+    [Theory]
+    [InlineData("5")]
+    [InlineData("[1,[2]]")]
+    [InlineData("{}")]
+    [InlineData("""{"Last":1,"b":[{}]}""")]
+    [InlineData("""{"List":[{"c":1}]}""")]
+    public void ReadingContinuesAfterErrorInConverter(string value)
+    {
+        var paths = new List<string>();
+        var settings = new JsonSerializerSettings
+        {
+            DeserializeError = (_, _, path, _, _, markAsHandled) =>
+            {
+                paths.Add(path);
+                markAsHandled();
+            },
+            Converters =
+            {
+                new WrapperConverter()
+            }
+        };
+
+        var json = $$"""{"Value":{"Value":{{value}} },"List":[{"Value":{{value}} },{"Value":"2.1"},{"Value":{{value}} }],"Last":{"Value":"3.1"} }""";
+        var result = JsonConvert.DeserializeObject<HasValues<Wrapper>>(json, settings);
+
+        Assert.Null(result.Value.Value);
+        Assert.Equal([null, new(2, 1), null], result.List.Select(_ => _.Value));
+        Assert.Equal(new(3, 1), result.Last.Value);
+        Assert.Equal(3, paths.Count);
+    }
+
+    public class Wrapper
+    {
+        public Version Value { get; set; }
+    }
+
+    public class WrapperConverter :
+        JsonConverter<Wrapper>
+    {
+        public override void WriteJson(JsonWriter writer, Wrapper value, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+
+        public override Wrapper ReadJson(JsonReader reader, Type type, Wrapper existingValue, bool hasExisting, JsonSerializer serializer)
+        {
+            // Value, and then the end of the object
+            reader.Read();
+            reader.Read();
+            var version = serializer.TryDeserialize<Version>(reader);
+            reader.Read();
+            if (reader.TokenType != JsonToken.EndObject)
+            {
+                throw new($"Not at the end of the object: {reader.TokenType}");
+            }
+
+            return new()
+            {
+                Value = version
+            };
+        }
+    }
+
+    [Fact]
+    public void ReadingContinuesAfterRootOfAnotherType()
+    {
+        var errors = 0;
+        var settings = new JsonSerializerSettings
+        {
+            DeserializeError = (_, _, _, _, _, markAsHandled) =>
+            {
+                errors++;
+                markAsHandled();
+            }
+        };
+
+        using var reader = new JsonTextReader(new StringReader("""true {"b":[1]} [2] 5"""))
+        {
+            SupportMultipleContent = true
+        };
+        var serializer = JsonSerializer.Create(settings);
+
+        Assert.Null(serializer.TryDeserialize<DateTime?>(reader));
+        Assert.True(reader.Read());
+        Assert.Equal("""{"b":[1]}""", JToken.ReadFrom(reader).ToString(Formatting.None));
+        Assert.Equal(1, errors);
+    }
+
     [Fact]
     public void ArrayHandling()
     {

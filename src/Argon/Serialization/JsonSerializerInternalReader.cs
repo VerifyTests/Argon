@@ -57,9 +57,10 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
 
     [RequiresUnreferencedCode(MiscellaneousUtils.TrimWarning)]
     [RequiresDynamicCode(MiscellaneousUtils.AotWarning)]
-    public object? Deserialize(JsonReader reader, Type? type, bool? checkAdditionalContent)
+    public object? Deserialize(JsonReader reader, Type? type, bool? checkAdditionalContent, bool isNested = false)
     {
         var contract = GetContractSafe(type);
+        var initialDepth = reader.Depth;
 
         try
         {
@@ -98,7 +99,8 @@ class JsonSerializerInternalReader(JsonSerializer serializer) :
         {
             if (IsDeserializeErrorHandled(null, null, reader.Path, exception))
             {
-                HandleError(reader, false, 0);
+                // a converter continues with the same reader, so that has to be past the value
+                HandleError(reader, isNested, initialDepth);
                 return null;
             }
 

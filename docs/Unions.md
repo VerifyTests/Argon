@@ -39,17 +39,23 @@ public record Dog(string Name, bool GoodBoy);
 JsonConvert.DeserializeObject<UnionPet>("""{"Name":"Tibbles","Indoor":true}""");
 ```
 
-Property naming strategies are respected, so the comparison uses the resolved names. If a payload
-matches no case, or matches two equally well, a `JsonSerializationException` is thrown naming the
-union and the candidate cases.
+Property naming strategies are respected, so the comparison uses the resolved names. An ignored
+property is accepted, but does not count as a match. If a payload matches no case, or matches two
+equally well, a `JsonSerializationException` is thrown naming the union and the candidate cases.
+
+A dictionary, `JObject`, `object`, or a type read by a `JsonConverter` can take any property. Such a
+case is used for an object that has a property none of the other cases has.
+
+A case can itself be a union. It matches what the cases of that union match, and for an object a
+case of the outer union is preferred over the same one in the nested union.
 
 A case whose type is read by a `JsonConverter` is treated as matching any shape, since the converter
 decides its own JSON. The same applies to an `object` or `JToken` case. An enum case read by
 `StringEnumConverter` matches both strings and numbers. If that leaves more than one case matching
 a payload, a `JsonSerializationException` is thrown.
 
-`NaN`, `Infinity` and `-Infinity` are written as strings, so those three strings select a `float`
-or `double` case. No other string is read as a number.
+`NaN`, `Infinity` and `-Infinity` are written as strings, so those three strings select a `float`,
+`double` or `Half` case. No other string is read as a number.
 
 A case can hold `null` only if it is declared nullable. Given `union IntOrString(int, string)` in a
 nullable enabled context, neither case accepts `null`, so JSON `null` reads back as the default
