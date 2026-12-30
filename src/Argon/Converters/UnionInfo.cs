@@ -149,7 +149,7 @@ class UnionInfo
     readonly Type unionType;
     readonly Func<object, object?>? valueAccessor;
 
-    UnionInfo(Type unionType, IReadOnlyList<Case> cases, Func<object, object?>? valueAccessor)
+    UnionInfo(Type unionType, List<Case> cases, Func<object, object?>? valueAccessor)
     {
         this.unionType = unionType;
         this.valueAccessor = valueAccessor;
@@ -157,7 +157,7 @@ class UnionInfo
         NullCase = cases.FirstOrDefault(_ => _.AcceptsNull);
     }
 
-    public IReadOnlyList<Case> Cases { get; }
+    public List<Case> Cases { get; }
 
     /// <summary>
     /// The first case that can hold a null payload, or <c>null</c> when no case accepts one.
@@ -241,7 +241,7 @@ class UnionInfo
             return payload[name];
         }
 
-        foreach (var property in payload.Properties())
+        for (var property = FirstProperty(payload); property != null; property = NextProperty(property))
         {
             if (property.Name == name)
             {
@@ -257,6 +257,13 @@ class UnionInfo
         return null;
     }
 
+    // JObject.Properties allocates an iterator
+    static JProperty? FirstProperty(JObject payload) =>
+        (JProperty?) payload.First;
+
+    static JProperty? NextProperty(JProperty property) =>
+        (JProperty?) property.Next;
+
     static bool IsMetadataName(string name) =>
         name is
             JsonTypeReflector.TypePropertyName or
@@ -264,51 +271,119 @@ class UnionInfo
             JsonTypeReflector.RefPropertyName or
             JsonTypeReflector.ArrayValuesPropertyName;
 
+    /// <summary>
+    /// The shape of the value that the reader is at, or <c>null</c> when it is not a plain string, number or boolean.
+    /// </summary>
+    public static Shape? GetScalarShape(JsonReader reader) =>
+        (reader.TokenType, reader.Value) switch
+        {
+            (JsonToken.String, string) => Shape.String,
+            (JsonToken.Integer, long) or (JsonToken.Float, double or decimal) => Shape.Number,
+            (JsonToken.Boolean, bool) => Shape.Boolean,
+            _ => null
+        };
+
+    /// <summary>
+    /// Whether the value that the reader is at can be read as the case type. Otherwise it has to be read again,
+    /// since a typed read, such as <see cref="JsonReader.ReadAsDateTime" />, converts it in another way.
+    /// </summary>
+    public static bool CanReadInPlace(object? value, Type caseType, JsonSerializer serializer)
+    {
+        var contract = serializer.ResolveContract(caseType);
+        if (GetReadConverter(contract, serializer) != null)
+        {
+            return true;
+        }
+
+        // the value is copied to a token either way
+        if (contract.ContractType == JsonContractType.Linq)
+        {
+            return false;
+        }
+
+        return contract.InternalReadType switch
+        {
+            ReadType.Read or ReadType.ReadAsInt64 => true,
+            ReadType.ReadAsString => value is string,
+            ReadType.ReadAsBoolean => value is bool,
+            ReadType.ReadAsInt32 => value is >= (long) int.MinValue and <= (long) int.MaxValue,
+            ReadType.ReadAsDouble => value is double or long,
+            // a larger double does not fit in a decimal
+            ReadType.ReadAsDecimal => value is decimal or long or >= -1e28 and <= 1e28,
+            _ => false
+        };
+    }
+
     public Case ResolveCase(JToken token, JsonSerializer serializer)
     {
-        var shape = GetShape(token.Type);
+        if (token is not JObject payload)
+        {
+            return ResolveCase(GetShape(token.Type), (token as JValue)?.Value, serializer);
+        }
 
         // an array written with reference or type metadata is wrapped in an object holding $values
-        if (token is JObject wrapper &&
-            GetMetadataProperty(wrapper, JsonTypeReflector.ArrayValuesPropertyName, serializer) is JArray)
+        if (GetMetadataProperty(payload, JsonTypeReflector.ArrayValuesPropertyName, serializer) is JArray)
         {
-            shape = Shape.Array;
+            return ResolveCase(Shape.Array, null, serializer);
         }
 
-        var isNonFinite = token is JValue {Type: JTokenType.String, Value: string text} &&
-                          (text == JsonConvert.NaN ||
-                           text == JsonConvert.PositiveInfinity ||
-                           text == JsonConvert.NegativeInfinity);
-
-        var candidates = new List<Case>();
-        foreach (var unionCase in Cases)
-        {
-            if ((GetShape(unionCase.CaseType, serializer, isNonFinite) & shape) != 0)
-            {
-                candidates.Add(unionCase);
-            }
-        }
-
-        if (candidates.Count == 1)
-        {
-            return candidates[0];
-        }
-
-        var shapeName = shape.ToString().ToLowerInvariant();
-
-        if (candidates.Count == 0)
-        {
-            throw new JsonSerializationException($"No case of union type '{unionType}' is serialized as a JSON {shapeName}. Cases: {CaseNames(Cases)}.");
-        }
-
-        if (token is JObject payload &&
-            shape == Shape.Object)
+        var unionCase = FindByShape(Shape.Object, false, serializer, out var candidates);
+        if (candidates != null)
         {
             return ResolveStructurally(payload, candidates, serializer);
         }
 
-        throw new JsonSerializationException($"Multiple cases of union type '{unionType}' are serialized as a JSON {shapeName} so the payload is ambiguous. Candidates: {CaseNames(candidates)}.");
+        return unionCase;
     }
+
+    public Case ResolveCase(Shape shape, object? value, JsonSerializer serializer)
+    {
+        var isNonFinite = value is string text &&
+                          (text == JsonConvert.NaN ||
+                           text == JsonConvert.PositiveInfinity ||
+                           text == JsonConvert.NegativeInfinity);
+
+        var unionCase = FindByShape(shape, isNonFinite, serializer, out var candidates);
+        if (candidates != null)
+        {
+            throw new JsonSerializationException($"Multiple cases of union type '{unionType}' are serialized as a JSON {ShapeName(shape)} so the payload is ambiguous. Candidates: {CaseNames(candidates)}.");
+        }
+
+        return unionCase;
+    }
+
+    // the first case that is read from the shape. candidates is only set when there are others
+    Case FindByShape(Shape shape, bool isNonFinite, JsonSerializer serializer, out List<Case>? candidates)
+    {
+        candidates = null;
+        Case? first = null;
+        foreach (var unionCase in Cases)
+        {
+            if ((GetShape(unionCase.CaseType, serializer, isNonFinite) & shape) == 0)
+            {
+                continue;
+            }
+
+            if (first == null)
+            {
+                first = unionCase;
+                continue;
+            }
+
+            candidates ??= [first];
+            candidates.Add(unionCase);
+        }
+
+        if (first == null)
+        {
+            throw new JsonSerializationException($"No case of union type '{unionType}' is serialized as a JSON {ShapeName(shape)}. Cases: {CaseNames(Cases)}.");
+        }
+
+        return first;
+    }
+
+    static string ShapeName(Shape shape) =>
+        shape.ToString().ToLowerInvariant();
 
     // several cases share the object shape, so they are told apart by comparing the payload's
     // property names against each candidate's resolved properties. with a discriminator those are the
@@ -338,7 +413,7 @@ class UnionInfo
             var matched = 0;
             var unknown = false;
             var readMetadata = serializer.MetadataPropertyHandling != MetadataPropertyHandling.Ignore;
-            foreach (var property in payload.Properties())
+            for (var property = FirstProperty(payload); property != null; property = NextProperty(property))
             {
                 // $id, $type and the like describe the payload rather than belong to a case
                 if (readMetadata &&
@@ -386,7 +461,7 @@ class UnionInfo
         return best;
     }
 
-    static string CaseNames(IReadOnlyList<Case> cases) =>
+    static string CaseNames(List<Case> cases) =>
         string.Join(", ", cases.Select(_ => $"'{_.CaseType}'"));
 
     static Shape GetShape(JTokenType tokenType) =>

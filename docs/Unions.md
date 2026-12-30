@@ -67,7 +67,7 @@ with a custom `ISerializationBinder` when reading external JSON.
 when comparing property names, and a `$ref` selects the case from the type of the object it refers
 to.
 
-The payload is buffered before a case is chosen, and by default floating point numbers are read as
+The payload is read before a case is chosen, and by default floating point numbers are read as
 `double`. That loses precision for a `decimal` case, or for `decimal` members inside a case. Set
 `FloatParseHandling.Decimal` when deserializing those unions.
 

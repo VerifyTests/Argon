@@ -335,7 +335,7 @@ public class UnionTests : TestFixtureBase
         Assert.Equal(5L, JsonConvert.DeserializeObject<ObjectOrNothing>("5").Value);
     }
 
-    // the payload is buffered before a case is chosen, so floats are parsed as double unless the
+    // the payload is read before a case is chosen, so floats are parsed as double unless the
     // reader is told otherwise
     [Fact]
     public void DecimalCasePrecision()
@@ -350,6 +350,101 @@ public class UnionTests : TestFixtureBase
         Assert.NotEqual(1.1234567890123456789012345m, JsonConvert.DeserializeObject<DecimalOrString>(json).Value);
     }
 
+
+    // a scalar is read from the reader that the union is read from, which then has to continue after it
+    [Fact]
+    public void ScalarCasesInCollection()
+    {
+        var unions = JsonConvert.DeserializeObject<List<IntOrString>>("""[1,/*comment*/"a",2147483647,"",/*comment*/-1]""");
+
+        Assert.Equal([1, "a", int.MaxValue, "", -1], unions.Select(_ => _.Value));
+    }
+
+    [Theory]
+    [InlineData("2.5", 2)]
+    [InlineData("1e3", 1000)]
+    public void FloatForIntegerCase(string json, int expected) =>
+        Assert.Equal(expected, JsonConvert.DeserializeObject<IntOrString>(json).Value);
+
+    [Fact]
+    public void DateCases()
+    {
+        var unions = JsonConvert.DeserializeObject<List<DateOrInt>>("""["2020-01-02T03:04:05Z",5,"2020-01-02T03:04:05"]""");
+
+        var utc = Assert.IsType<DateTime>(unions[0].Value);
+        Assert.Equal(new(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc), utc);
+        Assert.Equal(DateTimeKind.Utc, utc.Kind);
+        Assert.Equal(5, unions[1].Value);
+        Assert.Equal(DateTimeKind.Unspecified, Assert.IsType<DateTime>(unions[2].Value).Kind);
+    }
+
+    [Fact]
+    public void DecimalCases()
+    {
+        var unions = JsonConvert.DeserializeObject<List<DecimalOrString>>("""[1.5,2,"a"]""");
+
+        Assert.Equal([1.5m, 2m, "a"], unions.Select(_ => _.Value));
+
+        var exception = Assert.Throws<JsonReaderException>(() => JsonConvert.DeserializeObject<DecimalOrString>("1e300"));
+        Assert.StartsWith("Could not convert to decimal: 1E+300.", exception.Message);
+    }
+
+    [Fact]
+    public void ScalarCaseErrorHasPath()
+    {
+        var exception = Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<List<EnumOrInts>>("""[[1],"Nope"]""", new StringEnumConverter()));
+
+        Assert.Contains("Path '[1]', line 1, position 11.", exception.Message);
+    }
+
+    // the error is handled inside the union, so the values after it are still read
+    [Fact]
+    public void ScalarCaseErrorCanBeHandled()
+    {
+        var paths = new List<string>();
+        var settings = new JsonSerializerSettings
+        {
+            DeserializeError = (_, _, path, _, _, markAsHandled) =>
+            {
+                paths.Add(path);
+                markAsHandled();
+            }
+        };
+
+        var unions = JsonConvert.DeserializeObject<List<GuidOrNullableInt>>("""[1,"not a guid",2]""", settings);
+
+        Assert.Equal([1, null, 2], unions.Select(_ => _.Value));
+        Assert.Equal(["[1]"], paths);
+    }
+
+    // this serializer checks for content after the value, which must not be done with the reader of the union
+    [Fact]
+    public void ReadWithAnotherSerializer()
+    {
+        var serializer = JsonSerializer.Create(
+            new()
+            {
+                CheckAdditionalContent = true
+            });
+        using var reader = new JsonTextReader(new StringReader("[1,2]"));
+        reader.Read();
+        reader.Read();
+
+        var union = (IntOrString) new UnionConverter().ReadJson(reader, typeof(IntOrString), null, serializer)!;
+
+        Assert.Equal(1, union.Value);
+        Assert.Equal(2, reader.ReadAsInt32());
+    }
+
+    [Fact]
+    public void LinqCaseKeepsLineInfo()
+    {
+        var unions = JsonConvert.DeserializeObject<List<TokenOrNothing>>("[1,\n2]");
+
+        IJsonLineInfo lineInfo = Assert.IsType<JValue>(unions[1].Value);
+        Assert.True(lineInfo.HasLineInfo());
+        Assert.Equal(2, lineInfo.LineNumber);
+    }
 
 #if NET11_0_OR_GREATER
 
@@ -558,6 +653,14 @@ public union JObjectOrInt(JObject, int);
 public union ObjectOrNothing(object);
 
 public union DecimalOrString(decimal, string);
+
+public union DateOrInt(DateTime, int);
+
+public union EnumOrInts(DayOfWeek, List<int>);
+
+public union GuidOrNullableInt(Guid, int?);
+
+public union TokenOrNothing(JToken);
 
 public union EventOrString(PaymentEvent, string);
 

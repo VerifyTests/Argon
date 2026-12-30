@@ -68,6 +68,12 @@ public class UnionConverter :
             return ReadNull(type, unionType, info);
         }
 
+        if (UnionInfo.GetScalarShape(reader) is { } shape)
+        {
+            var scalarCase = info.ResolveCase(shape, reader.Value, serializer);
+            return Construct(unionType, info, scalarCase, ReadScalar(reader, scalarCase.CaseType, serializer));
+        }
+
         var token = JToken.ReadFrom(reader);
 
         if (token is JObject payload)
@@ -90,6 +96,18 @@ public class UnionConverter :
 
         var unionCase = info.ResolveCase(token, serializer);
         return Construct(unionType, info, unionCase, token.ToObject(unionCase.CaseType, serializer));
+    }
+
+    static object? ReadScalar(JsonReader reader, Type type, JsonSerializer serializer)
+    {
+        // a serializer that is not a proxy changes the settings of the reader, and can read past the value
+        if (serializer is JsonSerializerProxy &&
+            UnionInfo.CanReadInPlace(reader.Value, type, serializer))
+        {
+            return serializer.TryDeserialize(reader, type);
+        }
+
+        return JToken.ReadFrom(reader).ToObject(type, serializer);
     }
 
     // with TypeNameHandling enabled a $type picks the case, which is what tells apart cases that

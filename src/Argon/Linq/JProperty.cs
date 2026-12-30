@@ -267,7 +267,7 @@ public class JProperty :
 
     internal override int GetDeepHashCode() =>
         // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
-        Name.GetHashCode() ^ (Value?.GetDeepHashCode() ?? 0);
+        HashCode.Combine((int) JTokenType.Property, Name, Value?.GetDeepHashCode() ?? 0);
 
     /// <summary>
     /// Loads a <see cref="JProperty" /> from a <see cref="JsonReader" />.
