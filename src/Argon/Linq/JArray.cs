@@ -346,6 +346,15 @@ public class JArray :
 
     #endregion
 
-    internal override int GetDeepHashCode() =>
-        ContentsHashCode();
+    internal override int GetDeepHashCode()
+    {
+        var hashCode = new HashCode();
+        hashCode.Add((int) JTokenType.Array);
+        foreach (var value in values)
+        {
+            hashCode.Add(value.GetDeepHashCode());
+        }
+
+        return hashCode.ToHashCode();
+    }
 }

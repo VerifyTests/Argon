@@ -539,8 +539,17 @@ public class JObject :
 
     #endregion
 
-    internal override int GetDeepHashCode() =>
-        ContentsHashCode();
+    internal override int GetDeepHashCode()
+    {
+        // objects are equal regardless of the order of their properties, so the hashes are added up
+        var sum = 0;
+        foreach (var property in properties.InnerList)
+        {
+            sum = unchecked(sum + property.GetDeepHashCode());
+        }
+
+        return HashCode.Combine((int) JTokenType.Object, sum);
+    }
 
     /// <summary>
     /// Returns an enumerator that can be used to iterate through the collection.

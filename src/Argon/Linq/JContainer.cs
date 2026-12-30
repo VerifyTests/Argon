@@ -643,18 +643,6 @@ public abstract class JContainer :
         return property;
     }
 
-    internal int ContentsHashCode()
-    {
-        var hashCode = 0;
-        var children = ChildrenTokens;
-        for (var i = 0; i < children.Count; i++)
-        {
-            hashCode ^= children[i].GetDeepHashCode();
-        }
-
-        return hashCode;
-    }
-
     #region IList<JToken> Members
 
     int IList<JToken>.IndexOf(JToken item) =>

@@ -57,6 +57,104 @@ public class JTokenEqualityComparerTests : TestFixtureBase
         Assert.DoesNotContain(Create(1, 2, 4), set);
     }
 
+    // the hashes of the children were combined with xor, so their order did not matter and equal ones cancelled out
+    [Theory]
+    [InlineData("[1,2]", "[2,1]")]
+    [InlineData("[1,1]", "[2,2]")]
+    [InlineData("[1,1]", "[]")]
+    [InlineData("[[1],[2]]", "[[1,2]]")]
+    [InlineData("[1]", "[[1]]")]
+    [InlineData("[]", "{}")]
+    [InlineData("1", "-2")]
+    [InlineData("""{"a":1,"b":2}""", """{"a":2,"b":1}""")]
+    [InlineData("""{"a":1,"b":1}""", """{"a":2,"b":2}""")]
+    [InlineData("""{"a":{"b":1}}""", """{"b":{"a":1}}""")]
+    public void SimilarTokensHashDifferently(string json1, string json2)
+    {
+        var comparer = JToken.EqualityComparer;
+        var token1 = JToken.Parse(json1);
+        var token2 = JToken.Parse(json2);
+
+        Assert.False(comparer.Equals(token1, token2));
+        Assert.NotEqual(comparer.GetHashCode(token1), comparer.GetHashCode(token2));
+    }
+
+    [Fact]
+    public void PropertyOrderDoesNotChangeHash()
+    {
+        var comparer = JToken.EqualityComparer;
+        var token1 = JToken.Parse("""{"a":1,"b":[1,{"c":null,"d":"x"}]}""");
+        var token2 = JToken.Parse("""{"b":[1,{"d":"x","c":null}],"a":1}""");
+
+        Assert.True(comparer.Equals(token1, token2));
+        Assert.Equal(comparer.GetHashCode(token1), comparer.GetHashCode(token2));
+    }
+
+    [Fact]
+    public void ManyTokensRarelyShareHash()
+    {
+        var arrays = new HashSet<int>();
+        var objects = new HashSet<int>();
+        for (var x = 0; x < 100; x++)
+        {
+            for (var y = 0; y < 100; y++)
+            {
+                arrays.Add(new JArray(x, y).GetDeepHashCode());
+                objects.Add(
+                    new JObject
+                    {
+                        ["x"] = x,
+                        ["y"] = y
+                    }.GetDeepHashCode());
+            }
+        }
+
+        // two of 10,000 random hashes are the same about once in 90 runs
+        Assert.InRange(arrays.Count, 9_990, 10_000);
+        Assert.InRange(objects.Count, 9_990, 10_000);
+    }
+
+    // large integers next to each other are the same double, which is what was hashed
+    [Fact]
+    public void LargeIntegersHashDifferently()
+    {
+        const long first = 1L << 62;
+        var hashes = new HashSet<int>();
+        for (var i = 0; i < 1000; i++)
+        {
+            hashes.Add(new JValue(first + i).GetHashCode());
+        }
+
+        Assert.Equal(1000, hashes.Count);
+    }
+
+    enum UnsignedEnum : ulong
+    {
+        Max = ulong.MaxValue
+    }
+
+    // the double was rounded in another way for BigInteger than for ulong, so equal values had different hashes
+    [Fact]
+    public void LargeIntegersHashConsistently()
+    {
+        static void AssertSame(params JValue[] values)
+        {
+            foreach (var value in values)
+            {
+                Assert.True(values[0].Equals(value));
+                Assert.Equal(values[0].GetHashCode(), value.GetHashCode());
+                Assert.Equal(values[0].GetDeepHashCode(), value.GetDeepHashCode());
+            }
+        }
+
+        AssertSame(new(long.MaxValue), new((ulong) long.MaxValue), new((object) new BigInteger(long.MaxValue)));
+        AssertSame(new(long.MinValue), new((object) new BigInteger(long.MinValue)));
+        AssertSame(new(ulong.MaxValue), new((object) new BigInteger(ulong.MaxValue)), new((object) UnsignedEnum.Max));
+        AssertSame(new(ulong.MaxValue - 1), new((object) new BigInteger(ulong.MaxValue - 1)));
+        AssertSame(new(-1L), new((object) (sbyte) -1), new((object) BigInteger.MinusOne));
+        AssertSame(new(1L), new((object) (byte) 1), new(1UL), new((object) DayOfWeek.Monday));
+    }
+
     [Fact]
     public void CompareEmptyProperties()
     {

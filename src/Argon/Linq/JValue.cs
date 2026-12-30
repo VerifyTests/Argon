@@ -829,8 +829,8 @@ public class JValue :
     }
 
     // Numeric JValues of the same JTokenType are equal by numeric value regardless of the
-    // backing CLR type (int vs long, decimal vs double, BigInteger). Hash a canonical double
-    // so GetHashCode stays consistent with Equals for exact numeric values. Values that are
+    // backing CLR type (int vs long, decimal vs double, BigInteger). Hash a canonical long or
+    // double so GetHashCode stays consistent with Equals for exact numeric values. Values that are
     // only approximately equal cannot share a hash - that is inherent to the approximate float
     // comparison used by Equals.
     int GetValueHashCode()
@@ -840,7 +840,12 @@ public class JValue :
             return 0;
         }
 
-        if (valueType is JTokenType.Integer or JTokenType.Float)
+        if (valueType == JTokenType.Integer)
+        {
+            return GetIntegerHashCode(value);
+        }
+
+        if (valueType == JTokenType.Float)
         {
             var number = ConvertUtils.NormalizeModernNumber(value);
             var d = number is BigInteger bigInteger
@@ -866,10 +871,11 @@ public class JValue :
         {
             unchecked
             {
-                var hashCode = 17;
+                // FNV-1a
+                var hashCode = (int) 2166136261;
                 foreach (var item in bytes)
                 {
-                    hashCode = (hashCode * 31) + item;
+                    hashCode = (hashCode ^ item) * 16777619;
                 }
 
                 return hashCode;
@@ -879,9 +885,37 @@ public class JValue :
         return value.GetHashCode();
     }
 
+    // not hashed as a double, since large integers that are next to each other are the same double
+    static int GetIntegerHashCode(object value)
+    {
+        var number = ConvertUtils.NormalizeModernNumber(value)!;
+
+        if (number is not BigInteger &&
+            Convert.GetTypeCode(number) == TypeCode.UInt64)
+        {
+            number = (BigInteger) Convert.ToUInt64(number, InvariantCulture);
+        }
+
+        if (number is BigInteger integer)
+        {
+            if (integer < long.MinValue ||
+                integer > long.MaxValue)
+            {
+                return integer.GetHashCode();
+            }
+
+            return GetInt64HashCode((long) integer);
+        }
+
+        return GetInt64HashCode(Convert.ToInt64(number, InvariantCulture));
+    }
+
+    // both halves are added, since long.GetHashCode is the same for n and -n - 1
+    static int GetInt64HashCode(long value) =>
+        HashCode.Combine((int) value, (int) (value >> 32));
+
     internal override int GetDeepHashCode() =>
-        // GetHashCode on an enum boxes so cast to int
-        ((int) valueType).GetHashCode() ^ GetValueHashCode();
+        HashCode.Combine((int) valueType, GetValueHashCode());
 
     static bool ValuesEquals(JValue v1, JValue v2) =>
         v1 == v2 || (v1.valueType == v2.valueType && Compare(v1.valueType, v1.value, v2.value) == 0);
