@@ -61,7 +61,7 @@ public class UnionConverter :
     public override object? ReadJson(JsonReader reader, Type type, object? existingValue, JsonSerializer serializer)
     {
         var unionType = Nullable.GetUnderlyingType(type) ?? type;
-        var info = UnionInfo.Get(unionType);
+        var info = UnionInfo.Get(unionType, serializer);
 
         if (reader.TokenType is JsonToken.Null or JsonToken.Undefined)
         {
@@ -71,7 +71,7 @@ public class UnionConverter :
         if (UnionInfo.GetScalarShape(reader) is { } shape)
         {
             var scalarCase = info.ResolveCase(shape, reader.Value, serializer);
-            return Construct(unionType, info, scalarCase, ReadScalar(reader, scalarCase.CaseType, serializer));
+            return Construct(unionType, info, scalarCase, ReadScalar(reader, scalarCase, serializer));
         }
 
         var token = JToken.ReadFrom(reader);
@@ -98,16 +98,16 @@ public class UnionConverter :
         return Construct(unionType, info, unionCase, token.ToObject(unionCase.CaseType, serializer));
     }
 
-    static object? ReadScalar(JsonReader reader, Type type, JsonSerializer serializer)
+    static object? ReadScalar(JsonReader reader, UnionInfo.Case unionCase, JsonSerializer serializer)
     {
         // a serializer that is not a proxy changes the settings of the reader, and can read past the value
         if (serializer is JsonSerializerProxy &&
-            UnionInfo.CanReadInPlace(reader.Value, type, serializer))
+            UnionInfo.CanReadInPlace(reader.Value, unionCase, serializer))
         {
-            return serializer.TryDeserialize(reader, type);
+            return serializer.TryDeserialize(reader, unionCase.CaseType);
         }
 
-        return JToken.ReadFrom(reader).ToObject(type, serializer);
+        return JToken.ReadFrom(reader).ToObject(unionCase.CaseType, serializer);
     }
 
     // with TypeNameHandling enabled a $type picks the case, which is what tells apart cases that

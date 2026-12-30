@@ -735,7 +735,7 @@ public class JsonSerializer
     internal IReferenceResolver GetReferenceResolver() =>
         ReferenceResolver ??= new DefaultReferenceResolver();
 
-    internal JsonConverter? GetMatchingConverter(Type type) =>
+    internal virtual JsonConverter? GetMatchingConverter(Type type) =>
         GetMatchingConverter(Converters, type);
 
     internal static JsonConverter? GetMatchingConverter(IList<JsonConverter>? converters, Type type)

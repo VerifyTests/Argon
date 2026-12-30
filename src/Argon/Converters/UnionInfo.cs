@@ -41,13 +41,38 @@ class UnionInfo
         Any = Object | Array | String | Number | Boolean
     }
 
-    public record Case(Type CaseType, bool AcceptsNull, ObjectConstructor Constructor);
+    public record Case(Type CaseType, bool AcceptsNull, ObjectConstructor Constructor)
+    {
+        // only for a union that is kept on a contract, since another resolver has another contract
+        JsonContract? contract;
+
+        public JsonContract GetContract(JsonSerializer serializer) =>
+            contract ??= serializer.ResolveContract(CaseType);
+    }
 
     public static bool IsUnion(Type type) =>
         isUnionCache.Get(type);
 
     public static UnionInfo Get(Type type) =>
         infoCache.Get(type);
+
+    /// <summary>
+    /// The union with the contracts of its cases. It is kept on the contract of the union, so that the contracts
+    /// are not looked up again for every value that is read.
+    /// </summary>
+    public static UnionInfo Get(Type type, JsonSerializer serializer)
+    {
+        var contract = serializer.ResolveContract(type);
+        return contract.UnionInfo ??= Get(type).Copy();
+    }
+
+    UnionInfo Copy() =>
+        new(
+            unionType,
+            Cases
+                .Select(_ => new Case(_.CaseType, _.AcceptsNull, _.Constructor))
+                .ToList(),
+            valueAccessor);
 
     static bool DetectUnion(Type type)
     {
@@ -199,8 +224,8 @@ class UnionInfo
     {
         foreach (var unionCase in Cases)
         {
-            if (FindNestedCaseTypes(unionCase.CaseType, serializer) is { } types &&
-                types.Any(_ => _.IsAssignableFrom(valueType) || Nullable.GetUnderlyingType(_) == valueType))
+            if (FindNestedCases(unionCase, serializer) is { } nestedCases &&
+                nestedCases.Any(_ => _.CaseType.IsAssignableFrom(valueType) || Nullable.GetUnderlyingType(_.CaseType) == valueType))
             {
                 return unionCase;
             }
@@ -237,8 +262,8 @@ class UnionInfo
         {
             foreach (var unionCase in Cases)
             {
-                if (FindNestedCaseTypes(unionCase.CaseType, serializer) is { } types &&
-                    types.Any(nestedType => ClosedTypeInfo.Find(nestedType)?.TryGetType(discriminator, out _) == true))
+                if (FindNestedCases(unionCase, serializer) is { } nestedCases &&
+                    nestedCases.Any(nestedCase => ClosedTypeInfo.Find(nestedCase.CaseType)?.TryGetType(discriminator, out _) == true))
                 {
                     candidates.Add(unionCase);
                 }
@@ -316,9 +341,9 @@ class UnionInfo
     /// Whether the value that the reader is at can be read as the case type. Otherwise it has to be read again,
     /// since a typed read, such as <see cref="JsonReader.ReadAsDateTime" />, converts it in another way.
     /// </summary>
-    public static bool CanReadInPlace(object? value, Type caseType, JsonSerializer serializer)
+    public static bool CanReadInPlace(object? value, Case unionCase, JsonSerializer serializer)
     {
-        var contract = serializer.ResolveContract(caseType);
+        var contract = unionCase.GetContract(serializer);
         if (GetReadConverter(contract, serializer) != null)
         {
             return true;
@@ -388,7 +413,7 @@ class UnionInfo
         Case? first = null;
         foreach (var unionCase in Cases)
         {
-            if ((GetCaseShape(unionCase.CaseType, serializer, isNonFinite) & shape) == 0)
+            if ((GetCaseShape(unionCase, serializer, isNonFinite) & shape) == 0)
             {
                 continue;
             }
@@ -426,7 +451,7 @@ class UnionInfo
 
         foreach (var unionCase in candidates)
         {
-            var (fit, matched) = GetFit(payload, unionCase.CaseType, serializer, discriminator);
+            var (fit, matched) = GetFit(payload, unionCase, serializer, discriminator);
             if (fit == Fit.None ||
                 fit < bestFit)
             {
@@ -478,23 +503,23 @@ class UnionInfo
         Properties
     }
 
-    (Fit Fit, int Matched) GetFit(JObject payload, Type caseType, JsonSerializer serializer, string? discriminator)
+    (Fit Fit, int Matched) GetFit(JObject payload, Case unionCase, JsonSerializer serializer, string? discriminator)
     {
-        if (FindNestedCaseTypes(caseType, serializer) is not { } nestedTypes)
+        if (FindNestedCases(unionCase, serializer) is not { } nestedCases)
         {
-            return GetTypeFit(payload, caseType, serializer, discriminator);
+            return GetTypeFit(payload, unionCase, serializer, discriminator);
         }
 
         var bestFit = Fit.None;
         var bestMatched = 0;
-        foreach (var nestedType in nestedTypes)
+        foreach (var nestedCase in nestedCases)
         {
-            if ((GetTypeShape(nestedType, serializer, false) & Shape.Object) == 0)
+            if ((GetTypeShape(nestedCase, serializer, false) & Shape.Object) == 0)
             {
                 continue;
             }
 
-            var (fit, matched) = GetTypeFit(payload, nestedType, serializer, discriminator);
+            var (fit, matched) = GetTypeFit(payload, nestedCase, serializer, discriminator);
             if (fit > bestFit ||
                 fit == bestFit && matched > bestMatched)
             {
@@ -511,17 +536,22 @@ class UnionInfo
         return (bestFit, bestMatched);
     }
 
-    static (Fit Fit, int Matched) GetTypeFit(JObject payload, Type type, JsonSerializer serializer, string? discriminator)
+    static (Fit Fit, int Matched) GetTypeFit(JObject payload, Case unionCase, JsonSerializer serializer, string? discriminator)
     {
+        JsonContract typeContract;
         if (discriminator != null &&
-            ClosedTypeInfo.Find(type) is { } closedInfo &&
+            ClosedTypeInfo.Find(unionCase.CaseType) is { } closedInfo &&
             closedInfo.TryGetType(discriminator, out var derivedType))
         {
-            type = derivedType;
+            typeContract = serializer.ResolveContract(derivedType);
+        }
+        else
+        {
+            typeContract = unionCase.GetContract(serializer);
         }
 
         // a case read by a converter has no property names to compare against
-        if (serializer.ResolveContract(type) is not JsonObjectContract contract ||
+        if (typeContract is not JsonObjectContract contract ||
             GetReadConverter(contract, serializer) != null)
         {
             return (Fit.AnyProperty, 0);
@@ -541,7 +571,7 @@ class UnionInfo
             var match = contract.Properties.GetClosestMatchProperty(property.Name);
             if (match == null)
             {
-                if (type == typeof(object))
+                if (unionCase.CaseType == typeof(object))
                 {
                     return (Fit.AnyProperty, 0);
                 }
@@ -559,18 +589,18 @@ class UnionInfo
         return (Fit.Properties, matched);
     }
 
-    static UnionInfo? FindNestedUnion(Type caseType, JsonSerializer serializer)
+    static UnionInfo? FindNestedUnion(Case unionCase, JsonSerializer serializer)
     {
-        var contract = serializer.ResolveContract(caseType);
-        return FindNestedUnion(contract, GetReadConverter(contract, serializer));
+        var contract = unionCase.GetContract(serializer);
+        return FindNestedUnion(contract, GetReadConverter(contract, serializer), serializer);
     }
 
-    static UnionInfo? FindNestedUnion(JsonContract contract, JsonConverter? converter)
+    static UnionInfo? FindNestedUnion(JsonContract contract, JsonConverter? converter, JsonSerializer serializer)
     {
         if (converter is UnionConverter &&
             IsUnion(contract.NonNullableUnderlyingType))
         {
-            return Get(contract.NonNullableUnderlyingType);
+            return Get(contract.NonNullableUnderlyingType, serializer);
         }
 
         return null;
@@ -580,44 +610,54 @@ class UnionInfo
     /// The cases of the union that a case holds, including those of the unions nested in that one, or <c>null</c>
     /// when the case is not a union. A union that is nested in itself adds no cases.
     /// </summary>
-    List<Type>? FindNestedCaseTypes(Type caseType, JsonSerializer serializer)
+    List<Case>? FindNestedCases(Case unionCase, JsonSerializer serializer)
     {
-        if (FindNestedUnion(caseType, serializer) is not { } nested)
+        if (FindNestedUnion(unionCase, serializer) is not { } nested)
         {
             return null;
         }
 
-        return GetNestedCaseTypes(nested, serializer);
+        return GetNestedCases(nested, serializer);
     }
 
-    List<Type> GetNestedCaseTypes(UnionInfo nested, JsonSerializer serializer)
+    List<Case> GetNestedCases(UnionInfo nested, JsonSerializer serializer)
     {
-        var types = new List<Type>();
+        var cases = new List<Case>();
         var unions = new List<UnionInfo>
         {
             this
         };
-        if (nested != this)
-        {
-            unions.Add(nested);
-        }
+        AddUnion(unions, nested);
 
         for (var index = 1; index < unions.Count; index++)
         {
             foreach (var unionCase in unions[index].Cases)
             {
-                if (FindNestedUnion(unionCase.CaseType, serializer) is not { } union)
+                if (FindNestedUnion(unionCase, serializer) is { } union)
                 {
-                    types.Add(unionCase.CaseType);
+                    AddUnion(unions, union);
+                    continue;
                 }
-                else if (!unions.Contains(union))
-                {
-                    unions.Add(union);
-                }
+
+                cases.Add(unionCase);
             }
         }
 
-        return types;
+        return cases;
+    }
+
+    // compared by type, since a resolver that does not keep its contracts has a new union every time
+    static void AddUnion(List<UnionInfo> unions, UnionInfo union)
+    {
+        foreach (var item in unions)
+        {
+            if (item.unionType == union.unionType)
+            {
+                return;
+            }
+        }
+
+        unions.Add(union);
     }
 
     static string CaseNames(List<Case> cases) =>
@@ -636,7 +676,7 @@ class UnionInfo
     static JsonConverter? GetReadConverter(JsonContract contract, JsonSerializer serializer)
     {
         var converter = contract.Converter ??
-                        JsonSerializer.GetMatchingConverter(serializer.Converters, contract.UnderlyingType) ??
+                        serializer.GetMatchingConverter(contract.UnderlyingType) ??
                         contract.InternalConverter;
         if (converter is {CanRead: true})
         {
@@ -646,28 +686,27 @@ class UnionInfo
         return null;
     }
 
-    Shape GetCaseShape(Type caseType, JsonSerializer serializer, bool isNonFinite)
+    Shape GetCaseShape(Case unionCase, JsonSerializer serializer, bool isNonFinite)
     {
-        // this runs for every case of every union that is read, so the contract is only looked up once
-        var contract = serializer.ResolveContract(caseType);
+        var contract = unionCase.GetContract(serializer);
         var converter = GetReadConverter(contract, serializer);
-        if (FindNestedUnion(contract, converter) is not { } nested)
+        if (FindNestedUnion(contract, converter, serializer) is not { } nested)
         {
             return GetTypeShape(contract, converter, isNonFinite);
         }
 
         Shape shape = 0;
-        foreach (var nestedType in GetNestedCaseTypes(nested, serializer))
+        foreach (var nestedCase in GetNestedCases(nested, serializer))
         {
-            shape |= GetTypeShape(nestedType, serializer, isNonFinite);
+            shape |= GetTypeShape(nestedCase, serializer, isNonFinite);
         }
 
         return shape;
     }
 
-    static Shape GetTypeShape(Type caseType, JsonSerializer serializer, bool isNonFinite)
+    static Shape GetTypeShape(Case unionCase, JsonSerializer serializer, bool isNonFinite)
     {
-        var contract = serializer.ResolveContract(caseType);
+        var contract = unionCase.GetContract(serializer);
         return GetTypeShape(contract, GetReadConverter(contract, serializer), isNonFinite);
     }
 

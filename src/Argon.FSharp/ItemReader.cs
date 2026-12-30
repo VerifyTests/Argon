@@ -17,7 +17,7 @@ static class ItemReader
         }
 
         var contract = serializer.ResolveContract(type);
-        var converter = contract.Converter ?? JsonSerializer.GetMatchingConverter(serializer.Converters, type);
+        var converter = contract.Converter ?? serializer.GetMatchingConverter(type);
         if (converter is {CanRead: true})
         {
             return null;

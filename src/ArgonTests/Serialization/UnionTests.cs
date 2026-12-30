@@ -739,6 +739,83 @@ public class UnionTests : TestFixtureBase
         Assert.Equal("a", JsonConvert.DeserializeObject<LeftUnion>("\"a\"").Value);
     }
 
+    // the contracts of the cases are kept on that of the union, so they are new every time as well
+    [Fact]
+    public void ResolverThatDoesNotKeepContracts()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            ContractResolver = new ForgetfulResolver()
+        };
+
+        Assert.Equal(5, ((RightUnion) JsonConvert.DeserializeObject<LeftUnion>("5", settings).Value!).Value);
+        Assert.Equal("a", JsonConvert.DeserializeObject<LeftUnion>("\"a\"", settings).Value);
+        Assert.Equal(new Dog("a", true), JsonConvert.DeserializeObject<UnionPet>("""{"Name":"a","GoodBoy":true}""", settings).Value);
+    }
+
+    class ForgetfulResolver :
+        DefaultContractResolver
+    {
+        public override JsonContract ResolveContract(Type type) =>
+            CreateContract(type);
+    }
+
+    [Fact]
+    public void ResolversWithDifferentNames()
+    {
+        var snakeCase = new JsonSerializerSettings
+        {
+            ContractResolver = new DefaultContractResolver
+            {
+                NamingStrategy = new SnakeCaseNamingStrategy()
+            }
+        };
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(new Dog("a", true), JsonConvert.DeserializeObject<UnionPet>("""{"Name":"a","GoodBoy":true}""").Value);
+            Assert.Equal(new Dog("a", true), JsonConvert.DeserializeObject<UnionPet>("""{"name":"a","good_boy":true}""", snakeCase).Value);
+            Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject<UnionPet>("""{"Name":"a","GoodBoy":true}""", snakeCase));
+        }
+    }
+
+    // each converter was asked about each case, for every value
+    [Fact]
+    public void ConverterIsAskedOncePerCase()
+    {
+        var converter = new CountingConverter();
+        var settings = new JsonSerializerSettings
+        {
+            Converters =
+            {
+                converter
+            }
+        };
+
+        var result = JsonConvert.DeserializeObject<List<IntOrString>>("""[1,"a",2,"b"]""", settings);
+
+        Assert.Equal([1, "a", 2, "b"], result.Select(_ => _.Value));
+        Assert.Distinct(converter.Types);
+    }
+
+    class CountingConverter :
+        JsonConverter
+    {
+        public List<Type> Types { get; } = [];
+
+        public override bool CanConvert(Type type)
+        {
+            Types.Add(type);
+            return false;
+        }
+
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+
+        public override object ReadJson(JsonReader reader, Type type, object? existingValue, JsonSerializer serializer) =>
+            throw new NotImplementedException();
+    }
+
 #if NET6_0_OR_GREATER
     [Fact]
     public void HalfCase()

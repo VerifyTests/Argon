@@ -19,18 +19,7 @@ namespace Argon;
 sealed class ConverterListCache(IList<JsonConverter> inner) :
     IList<JsonConverter>
 {
-    // a JValue holds one of a dozen or so CLR types, and a short linear probe is quicker than
-    // hashing the type. any types past this many are simply not remembered
-    const int capacity = 8;
-
-    struct Match
-    {
-        public Type Type;
-        public JsonConverter? Converter;
-    }
-
-    readonly Match[] matches = new Match[capacity];
-    int count;
+    ConverterMatches matches;
 
     internal static IList<JsonConverter> Wrap(IList<JsonConverter> converters)
     {
@@ -45,22 +34,13 @@ sealed class ConverterListCache(IList<JsonConverter> inner) :
 
     internal JsonConverter? GetMatching(Type type)
     {
-        for (var index = 0; index < count; index++)
+        if (matches.TryGet(type, out var converter))
         {
-            if (matches[index].Type == type)
-            {
-                return matches[index].Converter;
-            }
+            return converter;
         }
 
-        var converter = JsonSerializer.GetMatchingConverter(inner, type);
-        if (count < capacity)
-        {
-            matches[count].Type = type;
-            matches[count].Converter = converter;
-            count++;
-        }
-
+        converter = JsonSerializer.GetMatchingConverter(inner, type);
+        matches.Add(type, converter);
         return converter;
     }
 
@@ -74,38 +54,38 @@ sealed class ConverterListCache(IList<JsonConverter> inner) :
         set
         {
             inner[index] = value;
-            count = 0;
+            matches.Clear();
         }
     }
 
     public void Add(JsonConverter item)
     {
         inner.Add(item);
-        count = 0;
+        matches.Clear();
     }
 
     public void Clear()
     {
         inner.Clear();
-        count = 0;
+        matches.Clear();
     }
 
     public void Insert(int index, JsonConverter item)
     {
         inner.Insert(index, item);
-        count = 0;
+        matches.Clear();
     }
 
     public bool Remove(JsonConverter item)
     {
-        count = 0;
+        matches.Clear();
         return inner.Remove(item);
     }
 
     public void RemoveAt(int index)
     {
         inner.RemoveAt(index);
-        count = 0;
+        matches.Clear();
     }
 
     public bool Contains(JsonConverter item) =>
