@@ -672,7 +672,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
             case '[':
                 SetToken(JsonToken.StartArray);
                 break;
-            case 't' or 'f' or 'u' or 'N' or 'I' or '-' or '.' or (>= '0' and <= '9'):
+            case 't' or 'f' or 'u' or 'N' or 'I' or '-' or '.' or >= '0' and <= '9':
                 while (EnsureChars(0, false) &&
                        !IsSeparator(charBuffer[charPos]))
                 {

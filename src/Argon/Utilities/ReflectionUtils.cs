@@ -736,11 +736,11 @@ static class ReflectionUtils
             case PrimitiveTypeCode.BigInteger:
                 return new BigInteger();
             case PrimitiveTypeCode.Guid:
-                return new Guid();
+                return Guid.Empty;
             case PrimitiveTypeCode.DateTimeOffset:
                 return new DateTimeOffset();
             case PrimitiveTypeCode.TimeSpan:
-                return new TimeSpan();
+                return TimeSpan.Zero;
         }
 
         if (IsNullable(type))
