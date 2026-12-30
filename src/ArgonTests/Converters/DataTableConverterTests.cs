@@ -865,6 +865,73 @@ public class DataTableConverterTests : TestFixtureBase
         Assert.Equal(1L, table.Rows[0]["a"]);
     }
 
+    // the array or object was read as null, and then its content as the rest of the row
+    [Theory]
+    [InlineData("""{"Table":[{"a":null},{"a":[1]}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":null},{"a":[]}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":null},{"a":{"b":1}}],"After":5}""", "Table[1].a.b")]
+    [InlineData("""{"Table":[{"a":1},{"a":[1,2]}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":[1]},{"a":[{"b":1}]}],"After":5}""", "Table[1].a[0]")]
+    [InlineData("""{"Table":[{"a":[1]},{"a":[[1]]}],"After":5}""", "Table[1].a[0]")]
+    [InlineData("""{"Table":[{"a":[1]},{"a":{"b":1}}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":[1]},{"a":2}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":[{"b":1}]},{"a":[1]}],"After":5}""", "Table[1].a[0]")]
+    [InlineData("""{"Table":[{"a":[{"b":1}]},{"a":{"b":1}}],"After":5}""", "Table[1].a")]
+    [InlineData("""{"Table":[{"a":[[],1]}],"After":5}""", "Table[0].a[0]")]
+    [InlineData("""{"Table":[{"a":[[1]]}],"After":5}""", "Table[0].a[0]")]
+    [InlineData("""{"Table":[1,2],"After":5}""", "Table[0]")]
+    [InlineData("""{"Table":[1],"After":5}""", "Table[0]")]
+    [InlineData("""{"Table":[[{"a":1}]],"After":5}""", "Table[0]")]
+    [InlineData("""{"Table":[{"a":1},null],"After":5}""", "Table[1]")]
+    public void ValueThatDoesNotFitTheColumn(string json, string path)
+    {
+        var settings = new JsonSerializerSettings();
+        settings.AddDataSetConverters();
+        var serializer = JsonSerializer.Create(settings);
+
+        var exception = Assert.Throws<JsonSerializationException>(() => serializer.Deserialize<HasTable>(new JsonTextReader(new StringReader(json))));
+
+        Assert.Equal(path, exception.Path);
+    }
+
+    // and only that value is missing when the error is handled
+    [Fact]
+    public void ValueThatDoesNotFitTheColumnHandled()
+    {
+        var settings = new JsonSerializerSettings
+        {
+            DeserializeError = (_, _, _, _, _, markAsHandled) => markAsHandled()
+        };
+        settings.AddDataSetConverters();
+
+        var result = JsonConvert.DeserializeObject<HasTable>("""{"Table":[{"a":null},{"a":[1],"b":2},{"a":"x"}],"After":5}""", settings);
+
+        var rows = result.Table.Rows;
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(DBNull.Value, rows[1]["a"]);
+        Assert.Equal(2L, rows[1]["b"]);
+        Assert.Equal("x", rows[2]["a"]);
+        Assert.Equal(5, result.After);
+    }
+
+    public class HasTable
+    {
+        public DataTable Table { get; set; }
+        public int After { get; set; }
+    }
+
+    [Fact]
+    public void ObjectColumn()
+    {
+        var table = JsonConvert.DeserializeObject<TypedColumnTable>("""[{"a":null},{"a":{"b":[1]}},{"a":[1,2]},{"a":"x"}]""", WithColumn(typeof(object)));
+
+        Assert.Equal(4, table.Rows.Count);
+        Assert.Equal(DBNull.Value, table.Rows[0]["a"]);
+        Assert.Equal("""{"b":[1]}""", ((JObject) table.Rows[1]["a"]).ToString(Formatting.None));
+        Assert.Equal("[1,2]", ((JArray) table.Rows[2]["a"]).ToString(Formatting.None));
+        Assert.Equal("x", table.Rows[3]["a"]);
+    }
+
     static JsonSerializerSettings WithColumn(Type type)
     {
         TypedColumnTable.ColumnType = type;

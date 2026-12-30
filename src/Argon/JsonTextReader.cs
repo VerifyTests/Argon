@@ -479,7 +479,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
 
                             if (!char.IsWhiteSpace(currentChar))
                             {
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             // eat
@@ -549,7 +549,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                             if (readType != ReadType.ReadAsString)
                             {
                                 charPos++;
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             ParseNumber(ReadType.ReadAsString);
@@ -559,7 +559,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                             if (readType != ReadType.ReadAsString)
                             {
                                 charPos++;
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             var expected = currentChar == 't' ? JsonConvert.True : JsonConvert.False;
@@ -613,7 +613,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
 
                             if (!char.IsWhiteSpace(currentChar))
                             {
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             // eat
@@ -658,6 +658,34 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
     JsonReaderException CreateUnexpectedCharacterException(char c) =>
         JsonReaderException.Create(this, $"Unexpected character encountered while parsing value: {c}.");
 
+    // the character can be the start of a value of another type. the reader moves to that value, as it does
+    // for every other error, so that reading can continue from there when the error is handled
+    JsonReaderException CreateUnexpectedValueException(char c)
+    {
+        var exception = CreateUnexpectedCharacterException(c);
+
+        switch (c)
+        {
+            case '{':
+                SetToken(JsonToken.StartObject);
+                break;
+            case '[':
+                SetToken(JsonToken.StartArray);
+                break;
+            case 't' or 'f' or 'u' or 'N' or 'I' or '-' or '.' or (>= '0' and <= '9'):
+                while (EnsureChars(0, false) &&
+                       !IsSeparator(charBuffer[charPos]))
+                {
+                    charPos++;
+                }
+
+                SetToken(JsonToken.Undefined);
+                break;
+        }
+
+        return exception;
+    }
+
     /// <summary>
     /// Reads the next JSON token from the underlying <see cref="TextReader" /> as a <see cref="Nullable{T}" /> of <see cref="Boolean" />.
     /// </summary>
@@ -699,6 +727,9 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                         case 'n':
                             HandleNull();
                             return null;
+                        case '-' when EnsureChars(1, true) && charBuffer[charPos + 1] == 'I':
+                            charPos++;
+                            throw CreateUnexpectedValueException(currentChar);
                         case '-':
                         case '.':
                         case '0':
@@ -769,7 +800,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
 
                             if (!char.IsWhiteSpace(currentChar))
                             {
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             // eat
@@ -895,7 +926,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
 
                             if (!char.IsWhiteSpace(currentChar))
                             {
-                                throw CreateUnexpectedCharacterException(currentChar);
+                                throw CreateUnexpectedValueException(currentChar);
                             }
 
                             // eat
@@ -1936,13 +1967,20 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
             }
                 break;
             default:
-                throw JsonReaderException.Create(this, "Cannot read number value as type.");
+                throw ThrowReaderError("Cannot read number value as type.");
         }
 
         ClearRecentString();
 
         // index has already been updated
         SetToken(numberType, numberValue, false);
+    }
+
+    JsonReaderException CreateUnreadableNumberException(string value)
+    {
+        var exception = JsonReaderException.Create(this, $"Cannot read {value} value.");
+        SetToken(JsonToken.Undefined);
+        return exception;
     }
 
     JsonReaderException ThrowReaderError(string message, Exception? ex = null)
@@ -2208,7 +2246,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                     return JsonConvert.NegativeInfinity;
             }
 
-            throw JsonReaderException.Create(this, "Cannot read -Infinity value.");
+            throw CreateUnreadableNumberException(JsonConvert.NegativeInfinity);
         }
 
         throw JsonReaderException.Create(this, "Error parsing -Infinity value.");
@@ -2237,7 +2275,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                     return JsonConvert.PositiveInfinity;
             }
 
-            throw JsonReaderException.Create(this, "Cannot read Infinity value.");
+            throw CreateUnreadableNumberException(JsonConvert.PositiveInfinity);
         }
 
         throw JsonReaderException.Create(this, "Error parsing Infinity value.");
@@ -2266,7 +2304,7 @@ public class JsonTextReader : JsonReader, IJsonLineInfo
                     return JsonConvert.NaN;
             }
 
-            throw JsonReaderException.Create(this, "Cannot read NaN value.");
+            throw CreateUnreadableNumberException(JsonConvert.NaN);
         }
 
         throw JsonReaderException.Create(this, "Error parsing NaN value.");

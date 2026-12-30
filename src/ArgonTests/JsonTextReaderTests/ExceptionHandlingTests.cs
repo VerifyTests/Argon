@@ -919,13 +919,10 @@ public class ExceptionHandlingTests : TestFixtureBase
         Assert.Equal("Unexpected character encountered while parsing value: 5. Path '', line 1, position 2.", exception.Message);
 
         var exception1 = Assert.Throws<JsonReaderException>(() => reader.ReadAsDateTime());
-        Assert.Equal("Unexpected character encountered while parsing value: 6. Path '', line 1, position 3.", exception1.Message);
+        Assert.Equal("Unexpected character encountered while parsing value: 5. Path '[0]', line 1, position 5.", exception1.Message);
 
-        var exception2 = Assert.Throws<JsonReaderException>(() => reader.ReadAsDateTime());
-        Assert.Equal("Unexpected character encountered while parsing value: ,. Path '[0]', line 1, position 4.", exception2.Message);
-
-        Assert.Equal(56, reader.ReadAsInt32());
-        Assert.True(reader.Read());
+        Assert.Null(reader.ReadAsInt32());
+        Assert.Equal(JsonToken.EndArray, reader.TokenType);
     }
 
     [Fact]
