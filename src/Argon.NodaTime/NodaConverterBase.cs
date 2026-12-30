@@ -20,10 +20,10 @@ public abstract class NodaConverterBase<T> :
     }
 
     // For value types and sealed classes, we can optimize and not call IsAssignableFrom.
-    static readonly bool CheckAssignableFrom =
+    static readonly bool checkAssignableFrom =
         !(typeof(T).IsValueType || (typeof(T).IsClass && typeof(T).IsSealed));
 
-    static readonly Type NullableT = typeof(T).IsValueType
+    static readonly Type nullableT = typeof(T).IsValueType
         ? typeof(Nullable<>).MakeGenericType(typeof(T)) : typeof(T);
 
     // TODO: It's not clear whether we *should* support inheritance here. The Json.NET docs
@@ -40,8 +40,8 @@ public abstract class NodaConverterBase<T> :
     /// value types); false otherwise.</returns>
     public override bool CanConvert(Type objectType) =>
         objectType == typeof(T) ||
-        objectType == NullableT ||
-        (CheckAssignableFrom && objectType.GetTypeInfo().IsAssignableTo<T>());
+        objectType == nullableT ||
+        (checkAssignableFrom && objectType.GetTypeInfo().IsAssignableTo<T>());
 
     /// <summary>
     /// Converts the JSON stored in a reader into the relevant Noda Time type.
@@ -56,7 +56,7 @@ public abstract class NodaConverterBase<T> :
     {
         if (reader.TokenType == JsonToken.Null)
         {
-            Preconditions.CheckData(objectType == NullableT,
+            Preconditions.CheckData(objectType == nullableT,
                 "Cannot convert null value to {0}",
                 objectType);
             return null;
@@ -69,7 +69,7 @@ public abstract class NodaConverterBase<T> :
             if (value == "")
             {
                 Preconditions.CheckData(
-                    objectType == NullableT,
+                    objectType == nullableT,
                     "Cannot convert null value to {0}",
                     objectType);
                 return null;
