@@ -195,6 +195,10 @@ class JsonSerializerProxy : JsonSerializer
         return serializerReader;
     }
 
+    // the matches that were found so far are kept there
+    internal override JsonConverter? GetMatchingConverter(Type type) =>
+        GetInternalSerializer().GetMatchingConverter(type);
+
     public JsonSerializerProxy(JsonSerializerInternalReader serializerReader)
     {
         this.serializerReader = serializerReader;

@@ -19,6 +19,7 @@ public abstract class JsonContract
     internal bool IsReadOnlyOrFixedSize;
     internal bool IsSealed;
     internal bool IsInstantiable;
+    internal UnionInfo? UnionInfo;
 
     /// <summary>
     /// Gets the underlying type for the contract.

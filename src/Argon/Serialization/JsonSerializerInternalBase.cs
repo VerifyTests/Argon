@@ -42,7 +42,7 @@ abstract class JsonSerializerInternalBase(JsonSerializer serializer)
             "A different value already has the Id '{0}'.",
             "A different Id has already been assigned for value '{0}'. This error may be caused by an object being reused multiple times during deserialization and can be fixed with the setting ObjectCreationHandling.Replace.");
 
-    Dictionary<Type, JsonConverter?>? matchingConverters;
+    ConverterMatches matchingConverters;
 
     /// <summary>
     /// Resolves the converter for a type from the converters registered on the serializer.
@@ -55,7 +55,7 @@ abstract class JsonSerializerInternalBase(JsonSerializer serializer)
     /// so it is cached here instead - a fresh instance is created for each serialize/deserialize
     /// call, so converters registered between calls are always picked up.
     /// </remarks>
-    protected JsonConverter? GetMatchingConverter(Type type)
+    internal JsonConverter? GetMatchingConverter(Type type)
     {
         var converters = Serializer.Converters;
         if (converters.Count == 0)
@@ -63,15 +63,13 @@ abstract class JsonSerializerInternalBase(JsonSerializer serializer)
             return null;
         }
 
-        matchingConverters ??= [];
-
-        if (matchingConverters.TryGetValue(type, out var converter))
+        if (matchingConverters.TryGet(type, out var converter))
         {
             return converter;
         }
 
         converter = Serializer.GetMatchingConverter(type);
-        matchingConverters[type] = converter;
+        matchingConverters.Add(type, converter);
         return converter;
     }
 
